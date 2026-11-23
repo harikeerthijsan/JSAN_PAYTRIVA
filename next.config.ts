@@ -30,6 +30,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["xlsx"],
+  // Allow the dev client bundle/HMR to load when the app is opened via 127.0.0.1
+  // (not just localhost). Without this, Next.js blocks /_next dev resources with a
+  // 403 and the login form never hydrates. Dev-only; has no effect on production.
+  allowedDevOrigins: ["127.0.0.1"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
