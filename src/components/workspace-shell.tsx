@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Plane,
   Search,
   Settings2,
   ShieldCheck,
@@ -68,6 +69,9 @@ export function WorkspaceShell({
       : []),
     ...(user.permissions.includes("reports:access")
       ? [{ href: "/workspace/management", label: "Management", icon: BarChart3 }]
+      : []),
+    ...(user.permissions.includes("travel:access") || user.permissions.includes("travel:draft")
+      ? [{ href: "/travel/overview", label: "Travel Management", icon: Plane }]
       : []),
     ...(user.permissions.includes("users:read")
       ? [{ href: "/users", label: "User management", icon: Users }]
@@ -250,6 +254,7 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/payment-masters")) return "Payment settings";
   if (pathname.startsWith("/workspace/calendar")) return "Payment calendar";
   if (pathname.startsWith("/workspace/management")) return "Management dashboard";
+  if (pathname.startsWith("/travel")) return "Travel Management";
   if (pathname.startsWith("/workspace/payables")) return "AP workspace";
   if (pathname.startsWith("/workspace/approvals")) return "Approvals";
   if (pathname.startsWith("/admin/approval-matrix")) return "Approval matrix";

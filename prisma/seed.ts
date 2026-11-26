@@ -13,6 +13,7 @@ const roleDefinitions = [
   { key: "REQUESTOR", name: "Requestor", description: "Access to the employee's own account and requestor workspace." },
   { key: "ACCOUNTS_PAYABLE", name: "Accounts Payable", description: "Access to AP workspace and permitted user administration." },
   { key: "APPROVER", name: "Approver", description: "Access to assigned approval workspace." },
+  { key: "TRAVEL_DESK", name: "Travel Desk", description: "Manage travel bookings, drafts, finance, and recurring imports." },
 ] as const;
 
 const permissionDefinitions = [
@@ -33,6 +34,10 @@ const permissionDefinitions = [
   { key: "payments:read_payment_account", description: "View restricted bank and payment account details." },
   { key: "payments:read_payment_proof", description: "View uploaded payment proof documents." },
   { key: "reports:access", description: "Access the consolidated management dashboard and financial reports." },
+  { key: "travel:access", description: "Open Travel Management and read the employee's own travel bookings." },
+  { key: "travel:draft", description: "Create and manage the employee's own travel booking drafts." },
+  { key: "travel:finance", description: "Manage travel payment transactions, allocations, FX, billing, refunds, and credit shells, and view restricted travel financial detail." },
+  { key: "travel:import", description: "Download the travel import template, and preview and confirm recurring Excel imports." },
 ] as const;
 
 const rolePermissions: Record<string, string[]> = {
@@ -48,6 +53,14 @@ const rolePermissions: Record<string, string[]> = {
     "payments:read_all",
   ],
   APPROVER: ["profile:read", "profile:write", "approvals:access"],
+  TRAVEL_DESK: [
+    "profile:read",
+    "profile:write",
+    "travel:access",
+    "travel:draft",
+    "travel:finance",
+    "travel:import",
+  ],
 };
 
 async function seedRoleLogins(adminId: string, adminEmail: string, initialPassword: string) {
@@ -57,6 +70,7 @@ async function seedRoleLogins(adminId: string, adminEmail: string, initialPasswo
     { roleKey: "REQUESTOR", fullName: "PAYTRIVA Requestor", email: process.env.ROLE_REQUESTOR_EMAIL || "requestor@" + domain },
     { roleKey: "ACCOUNTS_PAYABLE", fullName: "PAYTRIVA Accounts Payable", email: process.env.ROLE_ACCOUNTS_PAYABLE_EMAIL || "ap@" + domain },
     { roleKey: "APPROVER", fullName: "PAYTRIVA Approver", email: process.env.ROLE_APPROVER_EMAIL || "approver@" + domain },
+    { roleKey: "TRAVEL_DESK", fullName: "PAYTRIVA Travel Desk", email: process.env.ROLE_TRAVEL_DESK_EMAIL || "travel@" + domain },
   ];
   const inputs = definitions.map((definition) => createEmployeeSchema.parse({ ...definition, password }));
   const emails = inputs.map((input) => input.email);
@@ -177,6 +191,15 @@ async function seed() {
     create: {
       userId: admin.id,
       roleId: roles.get("ACCOUNTS_PAYABLE")!,
+      assignedById: admin.id,
+    },
+    update: {},
+  });
+  await db.userRole.upsert({
+    where: { userId_roleId: { userId: admin.id, roleId: roles.get("TRAVEL_DESK")! } },
+    create: {
+      userId: admin.id,
+      roleId: roles.get("TRAVEL_DESK")!,
       assignedById: admin.id,
     },
     update: {},

@@ -15,6 +15,10 @@ export const GRANTABLE_PERMISSIONS = [
   "payments:correct",
   "payments:read_payment_account",
   "payments:read_payment_proof",
+  "travel:access",
+  "travel:draft",
+  "travel:finance",
+  "travel:import",
 ] as const;
 
 export async function GET(request: NextRequest) {
@@ -70,7 +74,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     users: users.map(({ permissions, ...user }) => ({
       ...user,
-      permissions: permissions.map(({ permission }) => permission.key),
+      permissions: permissions.map(({ permission }) => permission.key).filter((key) => key !== "travel:approve"),
     })),
     roles,
     availablePermissions: permissionCatalog,

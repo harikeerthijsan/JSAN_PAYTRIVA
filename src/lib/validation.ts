@@ -21,13 +21,13 @@ export const loginSchema = z.object({
 export const inviteSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: emailSchema,
-  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER"]),
+  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER", "TRAVEL_DESK"]),
 });
 
 export const createEmployeeSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: emailSchema,
-  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER"]),
+  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER", "TRAVEL_DESK"]),
   password: z
     .string()
     .max(72)

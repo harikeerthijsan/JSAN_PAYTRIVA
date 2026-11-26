@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { z } from "zod";
 
 const roleSchema = z.object({
-  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER"]),
+  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER", "TRAVEL_DESK"]),
 });
 
 export async function PATCH(

@@ -5,6 +5,7 @@ import { deliverNotificationEmail } from "@/lib/notification-email";
 import { getNotificationSettings } from "@/lib/notification-settings";
 import { defaultReminderHours } from "@/lib/notification-settings";
 import { queueNotification } from "@/lib/notifications";
+import { generateTravelReminders } from "@/lib/travel-reminders";
 
 const maximumAttempts = 5;
 
@@ -236,10 +237,11 @@ export async function deliverPendingNotifications(now = new Date()): Promise<{ s
 }
 
 export async function runNotificationJobs(now = new Date()) {
-  const [reminders, paymentEvents, email] = await Promise.all([
+  const [reminders, paymentEvents, travelReminders, email] = await Promise.all([
     scheduleApprovalReminders(now),
     schedulePaymentDueNotifications(now),
+    generateTravelReminders(now),
     deliverPendingNotifications(now),
   ]);
-  return { reminders, paymentEvents, email };
+  return { reminders, paymentEvents, travelReminders, email };
 }

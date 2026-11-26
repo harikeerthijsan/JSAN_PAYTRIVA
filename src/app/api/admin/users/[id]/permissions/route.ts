@@ -19,14 +19,15 @@ export async function PATCH(
   if (!parsed.success) return NextResponse.json({ error: "Select valid permissions." }, { status: 400 });
 
   const { id } = await context.params;
-  if (id === access.user.id && !parsed.data.permissions.includes("platform:admin")) {
+  const requestedPermissions = parsed.data.permissions.filter((key) => key !== "travel:approve");
+  if (id === access.user.id && !requestedPermissions.includes("platform:admin")) {
     return NextResponse.json({ error: "You cannot revoke your own platform administrator access." }, { status: 400 });
   }
   const permissions = await db.permission.findMany({
-    where: { key: { in: parsed.data.permissions } },
+    where: { key: { in: requestedPermissions } },
     select: { id: true },
   });
-  if (permissions.length !== new Set(parsed.data.permissions).size) {
+  if (permissions.length !== new Set(requestedPermissions).size) {
     return NextResponse.json({ error: "One or more selected permissions are unavailable." }, { status: 400 });
   }
   const user = await db.user.findUnique({ where: { id }, select: { id: true, permissions: { select: { permission: { select: { key: true } } } } } });
@@ -49,6 +50,6 @@ export async function PATCH(
       : []),
   ]);
   const { ip, userAgent } = auditContext(request);
-  await recordAuditSafe({ actorId: access.user.id, actorName: access.user.fullName, action: "USER_PERMISSIONS_CHANGED", entityType: "USER", entityId: id, previousValue: { permissions: previousPermissions }, newValue: { permissions: parsed.data.permissions }, ip, userAgent });
+  await recordAuditSafe({ actorId: access.user.id, actorName: access.user.fullName, action: "USER_PERMISSIONS_CHANGED", entityType: "USER", entityId: id, previousValue: { permissions: previousPermissions }, newValue: { permissions: requestedPermissions }, ip, userAgent });
   return NextResponse.json({ success: true });
 }
