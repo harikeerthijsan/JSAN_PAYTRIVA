@@ -1,8 +1,9 @@
+import { canOpenTravel } from "@/lib/travel-access";
 import { NextResponse } from "next/server";
-import { jsonError, requirePermission } from "@/lib/api";
+import { jsonError, requireUser } from "@/lib/api";
 import { buildExportResponse, type ReportTable } from "@/lib/report-export";
 import {
-  TRAVEL_READ, TRAVEL_FINANCE, TRAVEL_REPORT_TYPES, FINANCE_REPORT_TYPES, type TravelReportType,
+  TRAVEL_FINANCE, TRAVEL_REPORT_TYPES, FINANCE_REPORT_TYPES, type TravelReportType,
   buildReport, parseTravelFilters, filterSummary, readCreatorScope,
 } from "@/lib/travel-reports";
 
@@ -12,8 +13,9 @@ type RouteContext = { params: Promise<{ type: string }> };
 // projection feed both representations, so on-screen and exported results match exactly. Report
 // types that expose restricted financial detail additionally require the travel:finance capability.
 export async function GET(request: Request, context: RouteContext) {
-  const access = await requirePermission(TRAVEL_READ);
+  const access = await requireUser();
   if ("response" in access) return access.response;
+  if (!canOpenTravel(access.user.permissions)) return jsonError("You do not have permission to view travel bookings.", 403);
   const { type } = await context.params;
   if (!(TRAVEL_REPORT_TYPES as readonly string[]).includes(type)) return jsonError("Unknown report type.", 404);
   const reportType = type as TravelReportType;

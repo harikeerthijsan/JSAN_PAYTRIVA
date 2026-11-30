@@ -1,9 +1,10 @@
+import { canOpenTravel } from "@/lib/travel-access";
 import { NextResponse } from "next/server";
 import { Prisma, TravelBookingStatus } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission, requireUser } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
-import { TRAVEL_READ, TRAVEL_DRAFT, TRAVEL_READ_ALL, createBookingSchema, newBookingNumber, serializeBooking, serializeListItem } from "@/lib/travel";
+import { TRAVEL_DRAFT, TRAVEL_READ_ALL, createBookingSchema, newBookingNumber, serializeBooking, serializeListItem } from "@/lib/travel";
 
 const PAGE_SIZE_LIMIT = 50;
 const bookingInclude = { expenses: { orderBy: { createdAt: "asc" as const } } };
@@ -13,7 +14,7 @@ const bookingInclude = { expenses: { orderBy: { createdAt: "asc" as const } } };
 export async function GET(request: Request) {
   const auth = await requireUser();
   if ("response" in auth) return auth.response;
-  if (!auth.user.permissions.includes(TRAVEL_READ) && !auth.user.permissions.includes(TRAVEL_DRAFT)) {
+  if (!canOpenTravel(auth.user.permissions)) {
     return jsonError("You do not have permission to view travel bookings.", 403);
   }
   const url = new URL(request.url);

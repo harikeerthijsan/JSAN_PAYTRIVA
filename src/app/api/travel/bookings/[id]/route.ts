@@ -1,10 +1,10 @@
+import { canOpenTravel } from "@/lib/travel-access";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission, requireUser } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
 import {
-  TRAVEL_READ,
   TRAVEL_DRAFT,
   TRAVEL_READ_ALL,
   DRAFT_STATUS,
@@ -45,7 +45,7 @@ class TravelWriteError extends Error {
 export async function GET(_request: Request, context: RouteContext) {
   const auth = await requireUser();
   if ("response" in auth) return auth.response;
-  if (!auth.user.permissions.includes(TRAVEL_READ) && !auth.user.permissions.includes(TRAVEL_DRAFT)) {
+  if (!canOpenTravel(auth.user.permissions)) {
     return jsonError("You do not have permission to view travel bookings.", 403);
   }
   const { id } = await context.params;

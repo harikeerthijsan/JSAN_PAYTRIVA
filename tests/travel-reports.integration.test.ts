@@ -48,6 +48,8 @@ test("travel reports: booking vs expense grain, shared payment counted once, XLS
   const finance = await createUser(["travel:access", "travel:draft", "travel:finance"]);
   const draftOnly = await createUser(["travel:access", "travel:draft"]);
   const noAccess = await createUser([]);
+  const adminOnly = await createUser(["platform:admin"]);
+  const orgReader = await createUser(["travel:read_all"]);
   const other = await createUser(["travel:access", "travel:draft", "travel:finance"]);
   const project = await db.paymentProject.create({ data: { name: `TR Project ${suffix}`, code: `TR-${suffix}` } });
   projectIds.push(project.id);
@@ -96,6 +98,14 @@ test("travel reports: booking vs expense grain, shared payment counted once, XLS
   assert.ok(flat.includes("165.00"), "xlsx should contain the same grand total as JSON");
 
   // 5. Scope and authorization.
+  for (const account of [adminOnly, orgReader]) {
+    assert.equal((await api("/api/travel/overview", account.cookie)).status, 200);
+    assert.equal((await api("/api/travel/reports/monthly", account.cookie)).status, 200);
+    assert.equal((await api("/api/travel/bookings", account.cookie)).status, 200);
+    assert.equal((await api("/api/travel/bookings", account.cookie, { method: "POST", body: JSON.stringify({ clientRequestId: randomUUID() }) })).status, 403);
+  }
+  assert.equal((await api(`/api/travel/bookings/${created.id}`, adminOnly.cookie)).status, 404);
+  assert.equal((await api(`/api/travel/bookings/${created.id}`, orgReader.cookie)).status, 200);
   assert.equal((await api("/api/travel/overview", noAccess.cookie)).status, 403);
   assert.equal((await api("/api/travel/reports/monthly", noAccess.cookie)).status, 403);
   assert.equal((await api("/api/travel/bookings/export", noAccess.cookie)).status, 403);

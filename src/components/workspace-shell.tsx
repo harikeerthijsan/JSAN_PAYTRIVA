@@ -1,5 +1,6 @@
 "use client";
 
+import { canOpenTravel } from "@/lib/travel-access";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useCallback, useEffect, useState } from "react";
@@ -70,7 +71,7 @@ export function WorkspaceShell({
     ...(user.permissions.includes("reports:access")
       ? [{ href: "/workspace/management", label: "Management", icon: BarChart3 }]
       : []),
-    ...(user.permissions.includes("travel:access") || user.permissions.includes("travel:draft")
+    ...(canOpenTravel(user.permissions)
       ? [{ href: "/travel/overview", label: "Travel Management", icon: Plane }]
       : []),
     ...(user.permissions.includes("users:read")

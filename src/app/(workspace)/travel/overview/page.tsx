@@ -1,3 +1,4 @@
+import { canOpenTravel } from "@/lib/travel-access";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
@@ -9,7 +10,7 @@ export const metadata: Metadata = { title: "Travel Management" };
 export default async function TravelOverviewPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  if (!user.permissions.includes("travel:access") && !user.permissions.includes("travel:draft")) redirect("/dashboard");
+  if (!canOpenTravel(user.permissions)) redirect("/dashboard");
   return (
     <div>
       <div className="page-heading">

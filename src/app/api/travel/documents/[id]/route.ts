@@ -1,8 +1,9 @@
+import { canOpenTravel } from "@/lib/travel-access";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jsonError, requireUser } from "@/lib/api";
 import { readPrivateDocument, safeDownloadName } from "@/lib/payment-storage";
-import { TRAVEL_READ, TRAVEL_DRAFT, TRAVEL_READ_ALL } from "@/lib/travel";
+import { TRAVEL_READ_ALL } from "@/lib/travel";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -12,7 +13,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 export async function GET(request: Request, context: RouteContext) {
   const auth = await requireUser();
   if ("response" in auth) return auth.response;
-  if (!auth.user.permissions.includes(TRAVEL_READ) && !auth.user.permissions.includes(TRAVEL_DRAFT)) {
+  if (!canOpenTravel(auth.user.permissions)) {
     return jsonError("Document not found.", 404);
   }
   const { id } = await context.params;

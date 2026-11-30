@@ -1,13 +1,15 @@
-import { jsonError, requirePermission } from "@/lib/api";
+import { canOpenTravel } from "@/lib/travel-access";
+import { jsonError, requireUser } from "@/lib/api";
 import { buildExportResponse, type ReportTable } from "@/lib/report-export";
-import { TRAVEL_READ, EXPORT_ROW_LIMIT, buildBookingsExport, parseTravelFilters, filterSummary, readCreatorScope } from "@/lib/travel-reports";
+import { EXPORT_ROW_LIMIT, buildBookingsExport, parseTravelFilters, filterSummary, readCreatorScope } from "@/lib/travel-reports";
 
 // Filtered All Bookings export (XLSX). Includes the complete filtered result within the export
 // limit, one row per traveler expense (grain labelled in the export). Over the limit, the caller is
 // asked to narrow the filters. Identifiers remain text and user-supplied cells stay literal values.
 export async function GET(request: Request) {
-  const access = await requirePermission(TRAVEL_READ);
+  const access = await requireUser();
   if ("response" in access) return access.response;
+  if (!canOpenTravel(access.user.permissions)) return jsonError("You do not have permission to view travel bookings.", 403);
   const url = new URL(request.url);
   const parsed = parseTravelFilters(url);
   if ("error" in parsed) return jsonError(parsed.error, 400);
