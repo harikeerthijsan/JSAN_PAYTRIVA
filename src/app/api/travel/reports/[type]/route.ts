@@ -3,7 +3,7 @@ import { jsonError, requirePermission } from "@/lib/api";
 import { buildExportResponse, type ReportTable } from "@/lib/report-export";
 import {
   TRAVEL_READ, TRAVEL_FINANCE, TRAVEL_REPORT_TYPES, FINANCE_REPORT_TYPES, type TravelReportType,
-  buildReport, parseTravelFilters, filterSummary,
+  buildReport, parseTravelFilters, filterSummary, readCreatorScope,
 } from "@/lib/travel-reports";
 
 type RouteContext = { params: Promise<{ type: string }> };
@@ -27,7 +27,7 @@ export async function GET(request: Request, context: RouteContext) {
   if (format !== "json" && format !== "xlsx") return jsonError("Export format must be json or xlsx.", 400);
 
   const now = new Date();
-  const report = await buildReport(reportType, access.user.id, parsed.filters);
+  const report = await buildReport(reportType, readCreatorScope(access.user.permissions, access.user.id), parsed.filters);
 
   if (format === "xlsx") {
     const table: ReportTable = {

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jsonError, requireUser } from "@/lib/api";
 import { readPrivateDocument, safeDownloadName } from "@/lib/payment-storage";
-import { TRAVEL_READ, TRAVEL_DRAFT } from "@/lib/travel";
+import { TRAVEL_READ, TRAVEL_DRAFT, TRAVEL_READ_ALL } from "@/lib/travel";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -20,9 +20,11 @@ export async function GET(request: Request, context: RouteContext) {
     where: { id },
     include: { booking: { select: { createdById: true } } },
   });
-  // A booking the caller did not create is reported as not found — this also prevents inferring
-  // the existence of restricted evidence on someone else's shared booking.
-  if (!document || document.booking.createdById !== auth.user.id) return jsonError("Document not found.", 404);
+  // A booking the caller may not read is reported as not found — this also prevents inferring the
+  // existence of restricted evidence on someone else's booking. Org-wide readers (travel:read_all)
+  // may download any booking's evidence.
+  const canReadAll = auth.user.permissions.includes(TRAVEL_READ_ALL);
+  if (!document || (document.booking.createdById !== auth.user.id && !canReadAll)) return jsonError("Document not found.", 404);
 
   try {
     const bytes = await readPrivateDocument(document.storageKey);

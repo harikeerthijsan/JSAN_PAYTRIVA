@@ -9,7 +9,14 @@ import {
 } from "@/lib/travel-reconciliation";
 
 export const TRAVEL_READ = "travel:access";
+export const TRAVEL_READ_ALL = "travel:read_all";
 export const TRAVEL_FINANCE = "travel:finance";
+
+// Resolve the creator-scope for a read: undefined means org-wide (travel:read_all holders see every
+// employee's bookings); otherwise reads are restricted to the caller's own bookings (least privilege).
+export function readCreatorScope(permissions: string[], userId: string | undefined): string | undefined {
+  return permissions.includes(TRAVEL_READ_ALL) ? undefined : userId;
+}
 export const TRAVEL_REPORT_TYPES = ["monthly", "daily", "project", "expense-type", "employee", "billing", "payments", "refunds"] as const;
 export type TravelReportType = typeof TRAVEL_REPORT_TYPES[number];
 // Reports that expose Phase 3 restricted financial detail additionally require travel:finance.
@@ -75,9 +82,9 @@ function dayOf(date: Date | null): string | null {
   return date ? date.toISOString().slice(0, 10) : null;
 }
 
-function bookingWhere(userId: string, filters: TravelReportFilters): Prisma.TravelBookingWhereInput {
+function bookingWhere(userId: string | undefined, filters: TravelReportFilters): Prisma.TravelBookingWhereInput {
   return {
-    createdById: userId,
+    ...(userId ? { createdById: userId } : {}),
     ...(filters.bookingStatus ? { status: filters.bookingStatus } : {}),
     ...(filters.from || filters.to ? { bookingDate: { ...(filters.from ? { gte: filters.from } : {}), ...(filters.to ? { lte: filters.to } : {}) } } : {}),
   };
@@ -85,7 +92,7 @@ function bookingWhere(userId: string, filters: TravelReportFilters): Prisma.Trav
 
 // Fetch the caller's own (creator-scoped) traveler expenses as normalized report rows. Amounts use
 // the stored converted snapshot; nothing is recomputed from current rates.
-export async function fetchExpenseRows(userId: string, filters: TravelReportFilters): Promise<ReportExpenseRow[]> {
+export async function fetchExpenseRows(userId: string | undefined, filters: TravelReportFilters): Promise<ReportExpenseRow[]> {
   const items = await db.travelExpense.findMany({
     where: {
       booking: bookingWhere(userId, filters),
@@ -124,7 +131,7 @@ function classify(type: string | null): "flight" | "hotel" | "other" {
   return "other";
 }
 
-export async function buildOverview(userId: string, filters: TravelReportFilters) {
+export async function buildOverview(userId: string | undefined, filters: TravelReportFilters) {
   const [bookings, rows] = await Promise.all([
     db.travelBooking.findMany({ where: bookingWhere(userId, filters), select: { id: true, bookingNumber: true, supplierName: true, bookingType: true, bookingDate: true, status: true, updatedAt: true, _count: { select: { expenses: true } } }, orderBy: { updatedAt: "desc" }, take: EXPORT_ROW_LIMIT }),
     fetchExpenseRows(userId, filters),
@@ -137,7 +144,7 @@ export async function buildOverview(userId: string, filters: TravelReportFilters
   const pendingBilling = rows.filter((row) => row.billingStatus === "NOT_BILLED").length;
   const recent = bookings.slice(0, 5);
   const recentTravelers = await db.travelBooking.findMany({
-    where: { createdById: userId, id: { in: recent.map((booking) => booking.id) } },
+    where: { ...(userId ? { createdById: userId } : {}), id: { in: recent.map((booking) => booking.id) } },
     select: { id: true, expenses: { select: { travelerUserId: true } } },
   });
   const travelerCounts = new Map(recentTravelers.map((booking) => [booking.id, countTravelers(booking.expenses)]));
@@ -161,7 +168,7 @@ export async function buildOverview(userId: string, filters: TravelReportFilters
 
 type BuiltReport = { title: string; dateBasis: string; currency: string; columns: ReportColumn[]; rows: ReportTable["rows"]; totals: Record<string, string>; coverage: ReturnType<typeof coverageOf> };
 
-export async function buildExpenseReport(type: Exclude<TravelReportType, "payments" | "refunds">, userId: string, filters: TravelReportFilters): Promise<BuiltReport> {
+export async function buildExpenseReport(type: Exclude<TravelReportType, "payments" | "refunds">, userId: string | undefined, filters: TravelReportFilters): Promise<BuiltReport> {
   const rows = await fetchExpenseRows(userId, filters);
   const coverage = coverageOf(rows);
   const common = { dateBasis: "Booking Date", currency: "USD", coverage };
@@ -192,7 +199,7 @@ export async function buildExpenseReport(type: Exclude<TravelReportType, "paymen
   return { ...common, title: "Billing status by project", columns: [{ key: "label", label: "Project" }, ...statusColumns, { key: "totalUsd", label: "Total (USD)" }], rows: flatRows, totals: { grandTotalUsd: result.grandTotalUsd } };
 }
 
-export async function buildPaymentsReport(userId: string, filters: TravelReportFilters): Promise<BuiltReport> {
+export async function buildPaymentsReport(userId: string | undefined, filters: TravelReportFilters): Promise<BuiltReport> {
   // Each payment transaction is counted once; the date basis is the payment date.
   const transactions = await db.travelPaymentTransaction.findMany({
     where: { booking: bookingWhere(userId, filters), ...(filters.currency ? { currencyCode: filters.currency } : {}) },
@@ -223,7 +230,7 @@ export async function buildPaymentsReport(userId: string, filters: TravelReportF
   };
 }
 
-export async function buildRefundsReport(userId: string, filters: TravelReportFilters): Promise<BuiltReport> {
+export async function buildRefundsReport(userId: string | undefined, filters: TravelReportFilters): Promise<BuiltReport> {
   const refunds = await db.travelRefund.findMany({
     where: { booking: bookingWhere(userId, filters), ...(filters.currency ? { currencyCode: filters.currency } : {}) },
     include: { receipts: true, booking: { select: { bookingNumber: true } } },
@@ -254,7 +261,7 @@ export async function buildRefundsReport(userId: string, filters: TravelReportFi
   };
 }
 
-export async function buildReport(type: TravelReportType, userId: string, filters: TravelReportFilters): Promise<BuiltReport> {
+export async function buildReport(type: TravelReportType, userId: string | undefined, filters: TravelReportFilters): Promise<BuiltReport> {
   if (type === "payments") return buildPaymentsReport(userId, filters);
   if (type === "refunds") return buildRefundsReport(userId, filters);
   return buildExpenseReport(type, userId, filters);
@@ -262,7 +269,7 @@ export async function buildReport(type: TravelReportType, userId: string, filter
 
 // All Bookings export: one row per traveler expense (the export's explicit row grain), within the
 // scoped filters. Returns null when the limit is exceeded so the caller can ask to narrow filters.
-export async function buildBookingsExport(userId: string, filters: TravelReportFilters): Promise<{ overLimit: true } | { overLimit: false; columns: ReportColumn[]; rows: ReportTable["rows"]; rowGrain: string }> {
+export async function buildBookingsExport(userId: string | undefined, filters: TravelReportFilters): Promise<{ overLimit: true } | { overLimit: false; columns: ReportColumn[]; rows: ReportTable["rows"]; rowGrain: string }> {
   const count = await db.travelExpense.count({ where: { booking: bookingWhere(userId, filters), ...(filters.projectId ? { projectId: filters.projectId } : {}), ...(filters.employeeId ? { travelerUserId: filters.employeeId } : {}), ...(filters.expenseType ? { expenseType: { equals: filters.expenseType, mode: "insensitive" } } : {}), ...(filters.billingStatus ? { billingStatus: filters.billingStatus } : {}), ...(filters.currency ? { currencyCode: filters.currency } : {}) } });
   if (count > EXPORT_ROW_LIMIT) return { overLimit: true };
   const rows = await fetchExpenseRows(userId, filters);

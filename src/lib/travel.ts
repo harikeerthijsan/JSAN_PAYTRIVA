@@ -12,6 +12,8 @@ import { calculateNights, countTravelers, deriveMonth, travelAmountPattern } fro
 
 export const TRAVEL_READ = "travel:access";
 export const TRAVEL_DRAFT = "travel:draft";
+// Org-wide read-only visibility: holders read every employee's bookings; writes stay creator-scoped.
+export const TRAVEL_READ_ALL = "travel:read_all";
 
 const LOOKUP_LIMIT = 20;
 const MAX_EXPENSE_ROWS = 100;

@@ -38,6 +38,7 @@ const permissionDefinitions = [
   { key: "travel:draft", description: "Create and manage the employee's own travel booking drafts." },
   { key: "travel:finance", description: "Manage travel payment transactions, allocations, FX, billing, refunds, and credit shells, and view restricted travel financial detail." },
   { key: "travel:import", description: "Download the travel import template, and preview and confirm recurring Excel imports." },
+  { key: "travel:read_all", description: "View travel bookings, finance detail, and reports across all employees (read-only; writes stay creator-scoped)." },
 ] as const;
 
 const rolePermissions: Record<string, string[]> = {
@@ -213,7 +214,7 @@ async function seed() {
     },
     update: {},
   });
-  for (const permissionKey of ["payments:correct", "payments:read_payment_account", "payments:read_payment_proof", "reports:access"]) {
+  for (const permissionKey of ["payments:correct", "payments:read_payment_account", "payments:read_payment_proof", "reports:access", "travel:read_all"]) {
     const permissionId = permissions.get(permissionKey);
     if (!permissionId) throw new Error(`Permission ${permissionKey} was not initialized.`);
     await db.userPermission.upsert({

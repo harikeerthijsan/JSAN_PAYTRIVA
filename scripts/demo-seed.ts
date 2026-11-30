@@ -9,8 +9,18 @@
  */
 import "dotenv/config";
 import bcrypt from "bcryptjs";
-import { PaymentStatus, Prisma } from "../src/generated/prisma/client";
+import { PaymentStatus, Prisma, TravelBookingStatus, TravelBillingStatus, TravelRefundStatus, TravelCreditShellStatus } from "../src/generated/prisma/client";
 import { db } from "../src/lib/db";
+
+const TRAVEL_DEMO_PREFIX = "PTR-DEMO-TRV-";
+const USD_PER = { USD: 1, EUR: 1.08, GBP: 1.27 } as const;
+
+// Remove previous travel demo bookings. All booking children (expenses, transactions, refunds,
+// credit shells, documents) cascade on delete, so one deleteMany clears the whole tree.
+async function clearTravelDemo() {
+  const removed = await db.travelBooking.deleteMany({ where: { bookingNumber: { startsWith: TRAVEL_DEMO_PREFIX } } });
+  if (removed.count) console.info(`Removed ${removed.count} previous demo travel bookings.`);
+}
 
 const EUR_RATE = "1.08";
 const vendors = ["Globex Corp", "Initech LLC", "Umbrella Supplies", "Stark Industries", "Wayne Enterprises", "Acme Services", "Soylent Foods", "Hooli Tech"];
@@ -38,6 +48,166 @@ async function ensureUser(email: string, fullName: string, roleKey: string, pass
   return user;
 }
 
+// Travel Management demo data: a spread of flight/hotel/other bookings across statuses, currencies,
+// projects, travelers, and billing states, plus a few payment transactions, a refund, and a credit
+// shell so Overview KPIs and every Travel report (monthly, project, employee, payments, refunds,
+// billing) show genuine aggregations. Owned by a demo Travel Desk login; admins see it via
+// travel:read_all.
+async function seedTravelDemo() {
+  const creator = await ensureUser("traveldesk@jsanconsulting.com", "Tess Traveldesk", "TRAVEL_DESK", "Travel!Desk2026");
+  const admin = await db.user.findUniqueOrThrow({ where: { email: "admin@paytriva.local" } });
+  const requestor = await db.user.findUniqueOrThrow({ where: { email: "request@jsanconsulting.com" } });
+  const approver = await db.user.findUniqueOrThrow({ where: { email: "approver@jsanconsulting.com" } });
+  const projByCode = new Map((await db.paymentProject.findMany({ where: { code: { in: ["DEMO-APL", "DEMO-HEL", "DEMO-ORI"] } } })).map((p) => [p.code, p]));
+  const travelers = [
+    { user: creator, name: "Tess Traveldesk" },
+    { user: requestor, name: "Test Requestor" },
+    { user: approver, name: "Dana Approver" },
+  ];
+
+  const usd = (amount: number, currency: keyof typeof USD_PER) => new Prisma.Decimal((amount * USD_PER[currency]).toFixed(2));
+
+  type ExpenseSpec = { type: string; project: "DEMO-APL" | "DEMO-HEL" | "DEMO-ORI"; traveler: number; currency: keyof typeof USD_PER; amount: number; billed?: boolean };
+  type BookingSpec = {
+    type: "Flight" | "Hotel" | "Other"; supplier: string; status: TravelBookingStatus;
+    bookingDate: Date; country?: string; fromCity?: string; toCity?: string; cancelReason?: string;
+    expenses: ExpenseSpec[];
+    transaction?: { source: string; externalId: string; currency: keyof typeof USD_PER; amount: number; allocateToExpense: number };
+    refund?: { expense: number; currency: keyof typeof USD_PER; expected: number; received: number };
+    creditShell?: { currency: keyof typeof USD_PER; amount: number; used: number };
+  };
+
+  const specs: BookingSpec[] = [
+    { type: "Flight", supplier: "Lufthansa", status: TravelBookingStatus.FINALIZED, bookingDate: monthsAgo(2), country: "Germany", fromCity: "London", toCity: "Frankfurt",
+      expenses: [{ type: "Flight", project: "DEMO-APL", traveler: 0, currency: "EUR", amount: 820, billed: true }],
+      transaction: { source: "Pleo", externalId: "PLEO-10021", currency: "EUR", amount: 820, allocateToExpense: 0 } },
+    { type: "Hotel", supplier: "Marriott", status: TravelBookingStatus.FINALIZED, bookingDate: monthsAgo(1), country: "USA",
+      expenses: [{ type: "Hotel", project: "DEMO-HEL", traveler: 1, currency: "USD", amount: 1340 }] },
+    { type: "Flight", supplier: "British Airways", status: TravelBookingStatus.FINALIZED, bookingDate: daysAgo(20), country: "UK", fromCity: "London", toCity: "Edinburgh",
+      expenses: [
+        { type: "Flight", project: "DEMO-ORI", traveler: 0, currency: "GBP", amount: 540, billed: true },
+        { type: "Other", project: "DEMO-ORI", traveler: 0, currency: "GBP", amount: 60 },
+      ],
+      transaction: { source: "XPENSEIT", externalId: "XP-55012", currency: "GBP", amount: 600, allocateToExpense: 0 } },
+    { type: "Hotel", supplier: "Hilton", status: TravelBookingStatus.DRAFT, bookingDate: daysAgo(10), country: "France",
+      expenses: [{ type: "Hotel", project: "DEMO-APL", traveler: 2, currency: "EUR", amount: 980 }] },
+    { type: "Other", supplier: "CityCabs", status: TravelBookingStatus.FINALIZED, bookingDate: daysAgo(5), country: "USA",
+      expenses: [{ type: "Ground transport", project: "DEMO-HEL", traveler: 1, currency: "USD", amount: 220, billed: true }] },
+    { type: "Flight", supplier: "Ryanair", status: TravelBookingStatus.CANCELLED, bookingDate: daysAgo(30), country: "Ireland", fromCity: "London", toCity: "Dublin", cancelReason: "Trip postponed by the client.",
+      expenses: [{ type: "Flight", project: "DEMO-ORI", traveler: 2, currency: "EUR", amount: 300 }],
+      creditShell: { currency: "EUR", amount: 300, used: 120 } },
+    { type: "Hotel", supplier: "Hyatt", status: TravelBookingStatus.FINALIZED, bookingDate: monthsAgo(3), country: "USA",
+      expenses: [{ type: "Hotel", project: "DEMO-APL", traveler: 0, currency: "USD", amount: 2100, billed: true }],
+      refund: { expense: 0, currency: "USD", expected: 150, received: 150 } },
+    { type: "Flight", supplier: "Air France", status: TravelBookingStatus.FINALIZED, bookingDate: daysAgo(2), country: "France", fromCity: "Paris", toCity: "Nice",
+      expenses: [{ type: "Flight", project: "DEMO-HEL", traveler: 1, currency: "EUR", amount: 450 }] },
+  ];
+
+  let seq = 0;
+  for (const spec of specs) {
+    seq += 1;
+    const num = `${TRAVEL_DEMO_PREFIX}${String(seq).padStart(4, "0")}`;
+    const finalized = spec.status === TravelBookingStatus.FINALIZED;
+    const cancelled = spec.status === TravelBookingStatus.CANCELLED;
+    const booking = await db.travelBooking.create({
+      data: {
+        bookingNumber: num,
+        status: spec.status,
+        bookingType: spec.type,
+        supplierName: spec.supplier,
+        supplierReference: `${spec.supplier.slice(0, 3).toUpperCase()}-${String(seq).padStart(3, "0")}`,
+        bookingDate: utcDay(spec.bookingDate),
+        country: spec.country ?? null,
+        fromCity: spec.fromCity ?? null,
+        toCity: spec.toCity ?? null,
+        createdById: creator.id,
+        finalizedAt: finalized ? spec.bookingDate : null,
+        finalizedById: finalized ? creator.id : null,
+        canceledAt: cancelled ? spec.bookingDate : null,
+        canceledById: cancelled ? creator.id : null,
+        cancelReason: cancelled ? spec.cancelReason ?? null : null,
+        expenses: {
+          create: spec.expenses.map((e) => {
+            const traveler = travelers[e.traveler];
+            const project = projByCode.get(e.project)!;
+            return {
+              travelerUserId: traveler.user.id,
+              travelerName: traveler.name,
+              projectId: project.id,
+              projectCode: project.code,
+              projectName: project.name,
+              expenseType: e.type,
+              currencyCode: e.currency,
+              amountLocal: new Prisma.Decimal(e.amount),
+              amountUsd: usd(e.amount, e.currency),
+              fxRate: new Prisma.Decimal(USD_PER[e.currency]),
+              fxDirection: "LOCAL_TO_USD",
+              fxRateSource: "Demo seed",
+              fxEffectiveDate: utcDay(spec.bookingDate),
+              billingStatus: e.billed ? TravelBillingStatus.BILLED : TravelBillingStatus.NOT_BILLED,
+              billedAt: e.billed ? spec.bookingDate : null,
+              billedById: e.billed ? admin.id : null,
+            };
+          }),
+        },
+      },
+      include: { expenses: { orderBy: { createdAt: "asc" } } },
+    });
+
+    if (spec.transaction) {
+      const t = spec.transaction;
+      await db.travelPaymentTransaction.create({
+        data: {
+          bookingId: booking.id,
+          source: t.source,
+          externalId: t.externalId,
+          amount: new Prisma.Decimal(t.amount),
+          currencyCode: t.currency,
+          paymentDate: utcDay(spec.bookingDate),
+          createdById: creator.id,
+          allocations: { create: [{ expenseId: booking.expenses[t.allocateToExpense].id, amount: new Prisma.Decimal(t.amount), currencyCode: t.currency, createdById: creator.id }] },
+        },
+      });
+    }
+
+    if (spec.refund) {
+      const r = spec.refund;
+      const fullyReceived = r.received >= r.expected;
+      await db.travelRefund.create({
+        data: {
+          bookingId: booking.id,
+          expenseId: booking.expenses[r.expense].id,
+          expectedAmount: new Prisma.Decimal(r.expected),
+          currencyCode: r.currency,
+          status: fullyReceived ? TravelRefundStatus.RECEIVED : TravelRefundStatus.PARTIALLY_RECEIVED,
+          createdById: creator.id,
+          receipts: { create: [{ amount: new Prisma.Decimal(r.received), currencyCode: r.currency, receivedDate: utcDay(daysAgo(3)), reference: `RF-${String(seq).padStart(3, "0")}`, createdById: creator.id }] },
+        },
+      });
+    }
+
+    if (spec.creditShell) {
+      const c = spec.creditShell;
+      await db.travelCreditShell.create({
+        data: {
+          bookingId: booking.id,
+          expenseId: booking.expenses[0]?.id ?? null,
+          amount: new Prisma.Decimal(c.amount),
+          currencyCode: c.currency,
+          status: c.used >= c.amount ? TravelCreditShellStatus.USED : TravelCreditShellStatus.PARTIALLY_USED,
+          expiryDate: utcDay(daysAhead(180)),
+          createdById: creator.id,
+          usages: c.used > 0 ? { create: [{ amount: new Prisma.Decimal(c.used), usedDate: utcDay(daysAgo(2)), reference: `CS-USE-${String(seq).padStart(3, "0")}`, createdById: creator.id }] } : undefined,
+        },
+      });
+    }
+  }
+
+  const count = await db.travelBooking.count({ where: { bookingNumber: { startsWith: TRAVEL_DEMO_PREFIX } } });
+  console.info(`Done. ${count} demo travel bookings created.`);
+  console.info("Travel Desk: traveldesk@jsanconsulting.com / Travel!Desk2026");
+}
+
 async function main() {
   console.info("Seeding PAYTRIVA demo data…");
 
@@ -49,6 +219,8 @@ async function main() {
     await db.paymentRequest.deleteMany({ where: { id: { in: ids } } });
     console.info(`Removed ${ids.length} previous demo requests.`);
   }
+
+  await clearTravelDemo();
 
   // `--clear` removes demo data without reseeding (e.g. before running the integration suite).
   if (process.argv.includes("--clear")) {
@@ -217,6 +389,9 @@ async function main() {
   await createRequest({ status: PaymentStatus.REJECTED, amount: "4200", submittedAt: daysAgo(9), assignedAt: daysAgo(8), resolvedAt: daysAgo(8), comment: "Duplicate of an earlier invoice." });
   // Needs clarification
   await createRequest({ status: PaymentStatus.NEEDS_INFORMATION, amount: "1850", submittedAt: daysAgo(3), comment: "Invoice total does not match the line items." });
+
+  // 7) Travel Management demo data.
+  await seedTravelDemo();
 
   const total = await db.paymentRequest.count({ where: { transactionId: { startsWith: "PTR-DEMO-" } } });
   console.info(`Done. ${total} demo payment requests created across all statuses.`);

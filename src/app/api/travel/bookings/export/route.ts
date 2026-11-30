@@ -1,6 +1,6 @@
 import { jsonError, requirePermission } from "@/lib/api";
 import { buildExportResponse, type ReportTable } from "@/lib/report-export";
-import { TRAVEL_READ, EXPORT_ROW_LIMIT, buildBookingsExport, parseTravelFilters, filterSummary } from "@/lib/travel-reports";
+import { TRAVEL_READ, EXPORT_ROW_LIMIT, buildBookingsExport, parseTravelFilters, filterSummary, readCreatorScope } from "@/lib/travel-reports";
 
 // Filtered All Bookings export (XLSX). Includes the complete filtered result within the export
 // limit, one row per traveler expense (grain labelled in the export). Over the limit, the caller is
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const parsed = parseTravelFilters(url);
   if ("error" in parsed) return jsonError(parsed.error, 400);
 
-  const result = await buildBookingsExport(access.user.id, parsed.filters);
+  const result = await buildBookingsExport(readCreatorScope(access.user.permissions, access.user.id), parsed.filters);
   if (result.overLimit) {
     return jsonError(`The export exceeds the ${EXPORT_ROW_LIMIT}-row limit. Narrow the filters (date range, project, status) and try again.`, 413);
   }

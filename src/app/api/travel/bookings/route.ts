@@ -3,7 +3,7 @@ import { Prisma, TravelBookingStatus } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission, requireUser } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
-import { TRAVEL_READ, TRAVEL_DRAFT, createBookingSchema, newBookingNumber, serializeBooking, serializeListItem } from "@/lib/travel";
+import { TRAVEL_READ, TRAVEL_DRAFT, TRAVEL_READ_ALL, createBookingSchema, newBookingNumber, serializeBooking, serializeListItem } from "@/lib/travel";
 
 const PAGE_SIZE_LIMIT = 50;
 const bookingInclude = { expenses: { orderBy: { createdAt: "asc" as const } } };
@@ -26,8 +26,9 @@ export async function GET(request: Request) {
   const sortParam = url.searchParams.get("sort");
   const direction = url.searchParams.get("direction") === "asc" ? "asc" : "desc";
   const sortField = sortParam === "bookingDate" || sortParam === "createdAt" ? sortParam : "updatedAt";
+  // Org-wide readers (travel:read_all) list every employee's bookings; others are creator-scoped.
   const where: Prisma.TravelBookingWhereInput = {
-    createdById: auth.user.id,
+    ...(auth.user.permissions.includes(TRAVEL_READ_ALL) ? {} : { createdById: auth.user.id }),
     ...(status ? { status } : {}),
     ...(typeFilter ? { bookingType: { contains: typeFilter, mode: "insensitive" } } : {}),
     ...(search

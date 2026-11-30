@@ -19,6 +19,7 @@ export const GRANTABLE_PERMISSIONS = [
   "travel:draft",
   "travel:finance",
   "travel:import",
+  "travel:read_all",
 ] as const;
 
 export async function GET(request: NextRequest) {

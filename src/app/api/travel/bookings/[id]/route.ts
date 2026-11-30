@@ -6,6 +6,7 @@ import { auditContext, recordAudit } from "@/lib/audit";
 import {
   TRAVEL_READ,
   TRAVEL_DRAFT,
+  TRAVEL_READ_ALL,
   DRAFT_STATUS,
   updateBookingSchema,
   bookingFieldData,
@@ -49,8 +50,10 @@ export async function GET(_request: Request, context: RouteContext) {
   }
   const { id } = await context.params;
   const booking = await db.travelBooking.findUnique({ where: { id }, include: detailInclude });
-  // Creator-scoped: a booking the user did not create is reported as not found, never leaked.
-  if (!booking || booking.createdById !== auth.user.id) return jsonError("Travel booking not found.", 404);
+  // Creator-scoped by default; org-wide readers (travel:read_all) may open any booking. A booking the
+  // caller may not read is reported as not found, never leaked.
+  const canReadAll = auth.user.permissions.includes(TRAVEL_READ_ALL);
+  if (!booking || (booking.createdById !== auth.user.id && !canReadAll)) return jsonError("Travel booking not found.", 404);
   // Review/validation summary (excludes the duplicate scan, which has its own endpoint).
   const validation = evaluateFinalization(toRuleBooking(booking), toRuleExpenses(booking.expenses));
 
