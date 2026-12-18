@@ -5,14 +5,26 @@ export function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function requireUser() {
+/**
+ * The signed-in user, or a 401. Users who must change an administrator-set password are refused
+ * (403) everywhere except routes that pass `allowPendingPasswordChange`.
+ */
+export async function requireUser(options: { allowPendingPasswordChange?: boolean } = {}) {
   const user = await getCurrentUser();
   if (!user) return { response: jsonError("Authentication required.", 401) } as const;
+  if (user.mustChangePassword && !options.allowPendingPasswordChange) {
+    return {
+      response: NextResponse.json(
+        { error: "Change your password before continuing.", code: "PASSWORD_CHANGE_REQUIRED" },
+        { status: 403 },
+      ),
+    } as const;
+  }
   return { user } as const;
 }
 
-export async function requirePermission(permission: string) {
-  const result = await requireUser();
+export async function requirePermission(permission: string, options: { allowPendingPasswordChange?: boolean } = {}) {
+  const result = await requireUser(options);
   if ("response" in result) return result;
   if (!result.user.permissions.includes(permission)) {
     return { response: jsonError("You do not have permission to perform this action.", 403) } as const;

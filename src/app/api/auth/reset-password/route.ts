@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     if (consumed.count !== 1) return false;
     const user = await transaction.user.update({
       where: { id: accountToken.userId, isActive: true },
-      data: { passwordHash },
+      data: { passwordHash, mustChangePassword: false },
     });
     await recordAudit(transaction, {
       actorId: user.id,

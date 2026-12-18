@@ -361,6 +361,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .security-detail strong { color: #4c6267; font-size: 10px; font-weight: 600; }
 .security-detail small { color: #95a1a3; font-size: 9px; }
 .security-caption { padding: 0 16px; margin: 14px 0; color: #929fa2; font-size: 10px; line-height: 1.7; }
+.change-password-form { border-top: 1px solid #edf1f2; }
+.security-panel .change-password-form .panel-heading { width: 100%; padding: 0 0 12px; margin-bottom: 6px; }
+.change-password-form .field-hint { margin-bottom: 4px; }
 
 /* User management */
 .user-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 13px; margin: 0 0 15px; }

@@ -7,5 +7,6 @@ export default async function WorkspaceLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
+  if (user.mustChangePassword) redirect("/change-password");
   return <WorkspaceShell user={user}>{children}</WorkspaceShell>;
 }

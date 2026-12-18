@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
   try {
     const created = await db.$transaction(async (transaction) => {
       const user = await transaction.user.create({
-        data: { fullName, email, passwordHash, isActive: true, activatedAt: now },
+        data: { fullName, email, passwordHash, mustChangePassword: true, isActive: true, activatedAt: now },
         select: { id: true, fullName: true },
       });
       await transaction.userRole.create({ data: { userId: user.id, roleId: role.id, assignedById: access.user.id } });
@@ -145,7 +145,7 @@ export async function POST(request: NextRequest) {
       });
       return user;
     });
-    return NextResponse.json({ message: `${created.fullName} can now sign in.`, id: created.id }, { status: 201 });
+    return NextResponse.json({ message: `${created.fullName} can now sign in and will be asked to choose a new password the first time.`, id: created.id }, { status: 201 });
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && (error as { code: string }).code === "P2002") {
       return NextResponse.json({ error: "An employee with this email already exists." }, { status: 409 });

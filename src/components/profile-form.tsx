@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Save, ShieldCheck, UserRound } from "lucide-react";
+import { Check, KeyRound, Save, ShieldCheck, UserRound } from "lucide-react";
 
 export function ProfileForm({
   fullName,
@@ -82,7 +82,66 @@ export function ProfileForm({
           <span className="status-pill status-active">Active</span>
         </div>
         <p className="security-caption">Contact your Accounts Payable administrator if you need changes to your access or role assignment.</p>
+        <ChangePasswordForm />
       </section>
     </div>
+  );
+}
+
+function ChangePasswordForm() {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (newPassword !== confirmPassword) {
+      setError("The new passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/users/me/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to change your password.");
+      setMessage(result.message ?? "Your password has been changed.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to change your password.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="profile-form change-password-form" onSubmit={submit}>
+      <div className="panel-heading">
+        <div><h2>Change password</h2><p>Enter your current password, then choose a new one.</p></div>
+        <span className="panel-heading-icon"><KeyRound size={18} /></span>
+      </div>
+      <label className="field-label" htmlFor="current-password">Current password</label>
+      <input className="text-input" id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required maxLength={72} />
+      <label className="field-label" htmlFor="new-password">New password</label>
+      <input className="text-input" id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={12} maxLength={72} />
+      <p className="field-hint">At least 12 characters, with uppercase and lowercase letters, a number, and a symbol.</p>
+      <label className="field-label" htmlFor="confirm-password">Confirm new password</label>
+      <input className="text-input" id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required minLength={12} maxLength={72} />
+      {error && <p className="form-message form-message-error" role="alert">{error}</p>}
+      {message && <p className="form-message form-message-success" role="status"><Check size={15} />{message}</p>}
+      <button className="button button-primary" type="submit" disabled={busy || !currentPassword || !newPassword || !confirmPassword}>
+        <KeyRound size={16} /> {busy ? "Changing..." : "Change password"}
+      </button>
+    </form>
   );
 }

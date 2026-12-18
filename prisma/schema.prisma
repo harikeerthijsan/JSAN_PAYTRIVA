@@ -132,6 +132,7 @@ model User {
   email             String                  @unique
   timeZone          String                  @default("UTC")
   passwordHash      String?
+  mustChangePassword Boolean                @default(false)
   isActive          Boolean                 @default(true)
   activatedAt       DateTime?
   lastLoginAt       DateTime?

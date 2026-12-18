@@ -69,6 +69,7 @@ export async function getCurrentUser() {
     fullName: session.user.fullName,
     email: session.user.email,
     timeZone: session.user.timeZone,
+    mustChangePassword: session.user.mustChangePassword,
     roles: session.user.roles.map(({ role }) => ({
       key: role.key,
       name: role.name,

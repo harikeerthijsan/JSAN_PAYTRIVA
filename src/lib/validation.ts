@@ -46,6 +46,13 @@ export const resetRequestSchema = z.object({ email: emailSchema });
 
 export const resetPasswordSchema = activateSchema;
 
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(72).refine((password) => Buffer.byteLength(password, "utf8") <= 72),
+  newPassword: z.string().max(72).refine((password) => passwordMeetsPolicy(password), {
+    message: "Use at least 12 characters with uppercase, lowercase, a number, and a symbol.",
+  }),
+});
+
 export const profileSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   timeZone: z.string().trim().min(1).max(100).refine((value) => {

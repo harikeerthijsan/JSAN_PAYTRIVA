@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { inviteSchema, passwordMeetsPolicy, profileSchema } from "./validation";
+import { changePasswordSchema, inviteSchema, passwordMeetsPolicy, profileSchema } from "./validation";
 
 const originalDomain = process.env.ALLOWED_EMAIL_DOMAIN;
 
@@ -50,4 +50,11 @@ test("profile accepts valid IANA time zones and rejects invalid values", () => {
   const valid = profileSchema.safeParse({ fullName: "Jamie Employee", timeZone: "America/Los_Angeles" });
   assert.equal(valid.success, true);
   assert.equal(profileSchema.safeParse({ fullName: "Jamie Employee", timeZone: "Mars/Olympus" }).success, false);
+});
+
+test("change password requires the current password and a policy-compliant new password", () => {
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: "Old-Password-1", newPassword: "New-Password-22" }).success, true);
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: "", newPassword: "New-Password-22" }).success, false);
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: "Old-Password-1", newPassword: "weakpassword" }).success, false);
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: "Old-Password-1", newPassword: "Aa1!" + "x".repeat(70) }).success, false);
 });
