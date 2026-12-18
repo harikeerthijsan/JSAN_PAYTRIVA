@@ -6,6 +6,8 @@ import type {
   TravelCreditShell, TravelCreditShellUsage, TravelExpense, PaymentConfirmation,
 } from "@/generated/prisma/client";
 import { SUPPORTED_CURRENCY_CODES } from "@/lib/supported-currencies";
+import { findUsdRate } from "@/lib/exchange-rates";
+import { FRANKFURTER_SOURCE } from "@/lib/frankfurter";
 
 export const TRAVEL_FINANCE = "travel:finance";
 export const READ_PAYMENT_ACCOUNT = "payments:read_payment_account";
@@ -54,15 +56,13 @@ export async function convertTravelAmount(client: FxClient, currencyCode: string
   if (!isSupportedTravelCurrency(code)) {
     return { ok: false, code: "currency", message: `${code} is not in the approved Travel currency set (EUR/GBP/USD). Converting it is blocked pending Finance decision DR-F2.` };
   }
-  const usdRate = code === "USD"
-    ? { usdPerUnit: new Prisma.Decimal(1), source: "USD base currency" }
-    : await client.currencyExchangeRate.findFirst({ where: { currencyCode: code, effectiveAt: { lte: effectiveDate } }, orderBy: { effectiveAt: "desc" } });
-  if (!usdRate) return { ok: false, code: "rate", message: `No configured ${code} exchange rate is effective on or before ${effectiveDate.toISOString().slice(0, 10)}.` };
+  const usdRate = await findUsdRate(client, code, effectiveDate);
+  if (!usdRate) return { ok: false, code: "rate", message: `No ${code} exchange rate is available on or before ${effectiveDate.toISOString().slice(0, 10)}.` };
   const amountUsd = localAmount.mul(usdRate.usdPerUnit);
   let amountEur: Prisma.Decimal | null = null;
   if (code === "EUR") amountEur = localAmount;
   else {
-    const eurRate = await client.currencyExchangeRate.findFirst({ where: { currencyCode: "EUR", effectiveAt: { lte: effectiveDate } }, orderBy: { effectiveAt: "desc" } });
+    const eurRate = await findUsdRate(client, "EUR", effectiveDate);
     if (eurRate) amountEur = amountUsd.div(eurRate.usdPerUnit).toDecimalPlaces(6);
   }
   return {
@@ -71,7 +71,7 @@ export async function convertTravelAmount(client: FxClient, currencyCode: string
     amountEur,
     fxRate: new Prisma.Decimal(usdRate.usdPerUnit),
     source: usdRate.source,
-    provenance: "PAYTRIVA configured exchange rate",
+    provenance: usdRate.source === FRANKFURTER_SOURCE ? "Frankfurter reference rate (fetched automatically)" : "PAYTRIVA configured exchange rate",
     effectiveDate,
   };
 }

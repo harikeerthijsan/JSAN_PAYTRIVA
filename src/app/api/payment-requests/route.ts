@@ -12,6 +12,7 @@ import {
 import { duplicateInvoiceKey, calculatePaymentValues } from "@/lib/payment-calculations";
 import { paymentDraftSchema, validateDraftFields, validateSubmission } from "@/lib/payment-validation";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
 
 const pageSizeLimit = 50;
 
@@ -128,6 +129,7 @@ export async function POST(request: Request) {
     const draftErrors = validateDraftFields(input, currency?.decimalPlaces ?? 6);
     if (Object.keys(draftErrors).length) return NextResponse.json({ error: "Please correct the highlighted fields.", fields: draftErrors }, { status: 400 });
 
+    if (currency && input.invoiceDate) await ensureFrankfurterRate(currency.code, dateFromInput(input.invoiceDate)!);
     const { ip, userAgent } = auditContext(request);
     return await db.$transaction(async (tx) => {
       const allDocumentIds = [...new Set([input.invoiceDocumentId, ...input.attachmentIds].filter(Boolean) as string[])];
@@ -138,14 +140,7 @@ export async function POST(request: Request) {
         : [];
       const invoiceExists = documents.some((document) => document.id === input.invoiceDocumentId && document.kind === DocumentKind.INVOICE);
       let rate = null;
-      if (currency && input.invoiceDate) {
-        rate = currency.code === "USD"
-          ? { usdPerUnit: new Prisma.Decimal(1), source: "USD base currency", effectiveAt: dateFromInput(input.invoiceDate)! }
-          : await tx.currencyExchangeRate.findFirst({
-              where: { currencyCode: currency.code, effectiveAt: { lte: dateFromInput(input.invoiceDate)! } },
-              orderBy: { effectiveAt: "desc" },
-            });
-      }
+      if (currency && input.invoiceDate) rate = await findUsdRate(tx, currency.code, dateFromInput(input.invoiceDate)!);
 
       const errors = input.action === "submit"
         ? validateSubmission(input, {

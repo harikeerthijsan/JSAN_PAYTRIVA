@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission, requireUser } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { ensureLatestFrankfurterRates } from "@/lib/exchange-rates";
 
 import { SUPPORTED_CURRENCIES, SUPPORTED_CURRENCY_CODES } from "@/lib/supported-currencies";
 
@@ -43,6 +44,7 @@ export async function GET() {
     return jsonError("You do not have permission to view payment master data.", 403);
   }
   const canManage = auth.user.permissions.includes("payments:manage_masters");
+  await ensureLatestFrankfurterRates();
   const [entities, currencies, costCenters, projects, rates, financialRules] = await Promise.all([
     db.paymentEntity.findMany({ where: canManage ? {} : { isActive: true }, orderBy: { name: "asc" } }),
     Promise.resolve(SUPPORTED_CURRENCIES),
@@ -50,7 +52,7 @@ export async function GET() {
     db.paymentProject.findMany({ where: canManage ? {} : { isActive: true }, orderBy: { name: "asc" } }),
     db.currencyExchangeRate.findMany({
       where: { currencyCode: { in: [...SUPPORTED_CURRENCY_CODES] }, effectiveAt: { lte: new Date() } },
-      orderBy: [{ currencyCode: "asc" }, { effectiveAt: "desc" }],
+      orderBy: [{ currencyCode: "asc" }, { effectiveAt: "desc" }, { fetchedAt: "desc" }],
       include: { currency: { select: { decimalPlaces: true, symbol: true } } },
     }),
     canManage

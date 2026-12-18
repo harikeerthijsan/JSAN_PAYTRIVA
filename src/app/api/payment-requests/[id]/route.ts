@@ -9,6 +9,7 @@ import { activeMasterExists } from "@/lib/payment-requests";
 import { redactPaymentAccount } from "@/lib/payment-corrections";
 import { notificationEventKey, queueNotification } from "@/lib/notifications";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -151,6 +152,10 @@ export async function PATCH(request: Request, context: RouteContext) {
   const { id } = await context.params;
   const input = parsed.data;
   const { ip, userAgent } = auditContext(request);
+  if (input.currencyCode && input.invoiceDate) {
+    const invoiceDate = dateFromInput(input.invoiceDate);
+    if (invoiceDate) await ensureFrankfurterRate(input.currencyCode, invoiceDate);
+  }
   try {
     return await db.$transaction(async (tx) => {
       const current = await tx.paymentRequest.findUnique({ where: { id } });
@@ -185,14 +190,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         : [];
       const invoiceExists = documents.some((document) => document.id === input.invoiceDocumentId && document.kind === DocumentKind.INVOICE);
       let rate = null;
-      if (currency && input.invoiceDate) {
-        rate = currency.code === "USD"
-          ? { usdPerUnit: new Prisma.Decimal(1), source: "USD base currency", effectiveAt: dateFromInput(input.invoiceDate)! }
-          : await tx.currencyExchangeRate.findFirst({
-              where: { currencyCode: currency.code, effectiveAt: { lte: dateFromInput(input.invoiceDate)! } },
-              orderBy: { effectiveAt: "desc" },
-            });
-      }
+      if (currency && input.invoiceDate) rate = await findUsdRate(tx, currency.code, dateFromInput(input.invoiceDate)!);
       const errors = input.action === "submit"
         ? validateSubmission(input, {
             currencyDecimals: currency?.decimalPlaces ?? 2,

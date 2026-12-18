@@ -7,6 +7,7 @@ import { validatePaymentProof } from "@/lib/payment-proof-validation";
 import { MAX_DOCUMENT_BYTES, removePrivateDocument, savePrivateDocument } from "@/lib/payment-storage";
 import { notificationEventKey, queueNotification } from "@/lib/notifications";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
 
 import { SUPPORTED_CURRENCIES } from "@/lib/supported-currencies";
 
@@ -65,6 +66,7 @@ export async function POST(request: Request, context: RouteContext) {
     if (!requestInfo) return jsonError("Payment request not found.", 404);
     if (requestInfo.status !== PaymentStatus.APPROVED) return jsonError("Only approved, unpaid requests can be confirmed as paid.", 409);
 
+    await ensureFrankfurterRate(currencyCode, actualPaymentDate);
     storageKey = await savePrivateDocument(bytes, extname(proof.name).toLowerCase());
     const outcome = await db.$transaction(async (tx) => {
       const current = await tx.paymentRequest.findUnique({
@@ -75,12 +77,7 @@ export async function POST(request: Request, context: RouteContext) {
       if (current.status !== PaymentStatus.APPROVED) return { response: jsonError("This request is not approved or has already been paid.", 409) };
       const currency = await tx.paymentCurrency.findFirst({ where: { code: currencyCode, isActive: true } });
       if (!currency) return { response: jsonError("The selected payment currency is not active.", 400) };
-      const rate = currency.code === "USD"
-        ? { usdPerUnit: new Prisma.Decimal(1), source: "USD base currency" }
-        : await tx.currencyExchangeRate.findFirst({
-            where: { currencyCode, effectiveAt: { lte: actualPaymentDate } },
-            orderBy: { effectiveAt: "desc" },
-          });
+      const rate = await findUsdRate(tx, currency.code, actualPaymentDate);
       if (!rate) return { response: jsonError("No exchange rate is configured for this currency on the payment date. Configure a rate before recording the confirmation.", 409) };
       const changed = await tx.paymentRequest.updateMany({
         where: { id, status: PaymentStatus.APPROVED },

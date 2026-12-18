@@ -4,6 +4,7 @@ import { PaymentStatus, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { jsonError, requireUser } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
 
 import { SUPPORTED_CURRENCY_CODES } from "@/lib/supported-currencies";
 
@@ -38,6 +39,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
   const currencyCode = input.currencyCode.toUpperCase();
   const { id } = await context.params;
+  await ensureFrankfurterRate(currencyCode, paymentDate);
   try {
     const outcome = await db.$transaction(async (tx) => {
       const requestItem = await tx.paymentRequest.findUnique({
@@ -55,12 +57,7 @@ export async function POST(request: Request, context: RouteContext) {
       }
       const currency = await tx.paymentCurrency.findFirst({ where: { code: currencyCode, isActive: true } });
       if (!currency) return { response: jsonError("The corrected payment currency is not active.", 400) };
-      const rate = currency.code === "USD"
-        ? { usdPerUnit: new Prisma.Decimal(1), source: "USD base currency" }
-        : await tx.currencyExchangeRate.findFirst({
-            where: { currencyCode, effectiveAt: { lte: paymentDate } },
-            orderBy: { effectiveAt: "desc" },
-          });
+      const rate = await findUsdRate(tx, currency.code, paymentDate);
       if (!rate) return { response: jsonError("No exchange rate is configured for the corrected currency and payment date.", 409) };
       const before = requestItem.paymentConfirmation;
       const previousValues = {

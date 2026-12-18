@@ -39,6 +39,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [liveRate, setLiveRate] = useState<{ key: string; ok: boolean; rate: { usdPerUnit: string; source: string; effectiveAt: string } | null } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -78,9 +79,31 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     return () => { active = false; };
   }, [requestId]);
 
+  // Ask the server for the rate on the invoice date (it fetches the Frankfurter rate when none is saved yet).
+  const rateDateValid = !values.invoiceDate || /^\d{4}-\d{2}-\d{2}$/.test(values.invoiceDate);
+  const rateKey = values.currencyCode && values.currencyCode !== "USD" && rateDateValid ? `${values.currencyCode}|${values.invoiceDate}` : "";
+  useEffect(() => {
+    if (!rateKey) return;
+    const [currency, date] = rateKey.split("|");
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/exchange-rates?currency=${encodeURIComponent(currency)}${date ? `&date=${date}` : ""}`);
+        const data = await response.json();
+        if (active) setLiveRate({ key: rateKey, ok: response.ok, rate: response.ok ? data.rate : null });
+      } catch {
+        // Fall back to the saved rates loaded with the form.
+        if (active) setLiveRate({ key: rateKey, ok: false, rate: null });
+      }
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [rateKey]);
+  const rateLoading = Boolean(rateKey) && liveRate?.key !== rateKey;
+
   const selectedCurrency = masters.currencies.find((currency) => currency.code === values.currencyCode);
   const dateLimit = values.invoiceDate ? new Date(`${values.invoiceDate}T23:59:59.999Z`).getTime() : Number.POSITIVE_INFINITY;
-  const selectedRate = masters.rates.find((item) => item.currencyCode === values.currencyCode && new Date(item.effectiveAt).getTime() <= dateLimit);
+  const savedRate = masters.rates.find((item) => item.currencyCode === values.currencyCode && new Date(item.effectiveAt).getTime() <= dateLimit);
+  const selectedRate = liveRate?.key === rateKey && liveRate.ok ? liveRate.rate ?? undefined : savedRate;
   const rate = values.currencyCode === "USD" ? "1" : selectedRate?.usdPerUnit ?? "";
   const usdInvoice = values.invoiceAmount && rate ? multiplyToFixed(values.invoiceAmount, rate) : "—";
   const totalLocal = formatDecimal(addDecimalValues(values.invoiceAmount || "0", values.taxAmount || "0"), selectedCurrency?.decimalPlaces ?? 2);
@@ -219,13 +242,13 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
           </div>
         </section>
         <section className="panel payment-form-section">
-          <div className="payment-section-title"><span>02</span><div><h2>Financial information</h2><p>Amounts are calculated using the saved exchange rate for the invoice date.</p></div></div>
+          <div className="payment-section-title"><span>02</span><div><h2>Financial information</h2><p>Exchange rates are filled in automatically from Frankfurter for the invoice date.</p></div></div>
           <div className="payment-field-grid">
             {selectField("currencyCode", "Invoice currency", masters.currencies.map((item) => ({ value: item.code, label: `${item.code} — ${item.name} (${item.symbol})` })), true)}
             {field("invoiceAmount", `Invoice value (${values.currencyCode || "local currency"})`, "number", true, selectedCurrency ? `Enter up to ${selectedCurrency.decimalPlaces} decimal places.` : undefined)}
             {field("taxAmount", "Tax amount (optional)", "number")}
             <div className="payment-calculation"><span>Total payable</span><strong>{selectedCurrency?.symbol ?? ""} {totalLocal} {values.currencyCode}</strong><small>Invoice value plus tax</small></div>
-            <div className="payment-calculation"><span>Invoice value (USD)</span><strong>{usdInvoice === "—" ? "—" : `$${usdInvoice}`}</strong><small>{rate ? `Rate: ${rate} USD per unit · ${selectedRate ? new Date(selectedRate.effectiveAt).toLocaleDateString() : "USD base currency"}` : "No applicable rate configured"}</small></div>
+            <div className="payment-calculation"><span>Invoice value (USD)</span><strong>{usdInvoice === "—" ? "—" : `$${usdInvoice}`}</strong><small>{rateLoading && values.currencyCode !== "USD" ? "Fetching the exchange rate…" : rate ? `Rate: ${rate} USD per unit · ${selectedRate ? `${selectedRate.source} · ${new Date(selectedRate.effectiveAt).toLocaleDateString(undefined, { timeZone: "UTC" })}` : "USD base currency"}` : values.currencyCode ? "No exchange rate available for this date" : "Select a currency"}</small></div>
             <div className="payment-calculation payment-calculation-highlight"><span>Final value (USD)</span><strong>{usdFinal === "—" ? "—" : `$${usdFinal}`}</strong><small>{rate ? "Calculated with the available rate" : "Exchange rate required for submission"}</small></div>
           </div>
           {errors.currencyCode && <small className="field-error">{errors.currencyCode}</small>}

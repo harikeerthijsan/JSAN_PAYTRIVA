@@ -3,6 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { ensureFrankfurterRate } from "@/lib/exchange-rates";
 import { TRAVEL_FINANCE, fxSchema, convertTravelAmount, serializeExpenseFinance, dateOrNull } from "@/lib/travel-finance";
 
 type RouteContext = { params: Promise<{ id: string; expenseId: string }> };
@@ -26,6 +27,7 @@ export async function POST(request: Request, context: RouteContext) {
 
   const effectiveDate = dateOrNull(parsed.data.effectiveDate || undefined) ?? expense.booking.bookingDate ?? new Date();
   const { ip, userAgent } = auditContext(request);
+  await Promise.all([ensureFrankfurterRate(expense.currencyCode, effectiveDate), ensureFrankfurterRate("EUR", effectiveDate)]);
   try {
     const result = await db.$transaction(async (tx) => {
       const fx = await convertTravelAmount(tx, expense.currencyCode!, new Prisma.Decimal(expense.amountLocal!), effectiveDate);
