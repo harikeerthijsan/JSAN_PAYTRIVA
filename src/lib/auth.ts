@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { db } from "@/lib/db";
 import { hashToken, createOpaqueToken } from "@/lib/security";
 
@@ -32,7 +33,9 @@ export async function destroySession(): Promise<void> {
   cookieStore.delete(SESSION_COOKIE);
 }
 
-export async function getCurrentUser() {
+// Memoized per request with React cache(): the workspace layout, the page, and any helpers
+// share one session lookup instead of each querying the database again.
+export const getCurrentUser = cache(async function getCurrentUser() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
@@ -76,7 +79,7 @@ export async function getCurrentUser() {
     })),
     permissions: [...permissionKeys],
   };
-}
+});
 
 export async function userHasPermission(permission: string): Promise<boolean> {
   const user = await getCurrentUser();

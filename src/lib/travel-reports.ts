@@ -269,11 +269,19 @@ export async function buildReport(type: TravelReportType, userId: string | undef
 
 // All Bookings export: one row per traveler expense (the export's explicit row grain), within the
 // scoped filters. Returns null when the limit is exceeded so the caller can ask to narrow filters.
+function billTypeLabel(value: string | null | undefined): string {
+  return value === "INTERNAL" ? "Internal" : value === "EXTERNAL" ? "External" : "—";
+}
+
+function paymentSourceLabel(value: string | null | undefined): string {
+  return value === "PLEO" ? "Pleo" : value === "THIRD_PARTY" ? "Third party" : "—";
+}
+
 export async function buildBookingsExport(userId: string | undefined, filters: TravelReportFilters): Promise<{ overLimit: true } | { overLimit: false; columns: ReportColumn[]; rows: ReportTable["rows"]; rowGrain: string }> {
   const count = await db.travelExpense.count({ where: { booking: bookingWhere(userId, filters), ...(filters.projectId ? { projectId: filters.projectId } : {}), ...(filters.employeeId ? { travelerUserId: filters.employeeId } : {}), ...(filters.expenseType ? { expenseType: { equals: filters.expenseType, mode: "insensitive" } } : {}), ...(filters.billingStatus ? { billingStatus: filters.billingStatus } : {}), ...(filters.currency ? { currencyCode: filters.currency } : {}) } });
   if (count > EXPORT_ROW_LIMIT) return { overLimit: true };
   const rows = await fetchExpenseRows(userId, filters);
-  const bookingNumbers = await db.travelBooking.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.bookingId))] } }, select: { id: true, bookingNumber: true, supplierName: true } });
+  const bookingNumbers = await db.travelBooking.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.bookingId))] } }, select: { id: true, bookingNumber: true, supplierName: true, billType: true, approvedByName: true, paymentSource: true } });
   const bookingMap = new Map(bookingNumbers.map((booking) => [booking.id, booking]));
   return {
     overLimit: false,
@@ -283,6 +291,7 @@ export async function buildBookingsExport(userId: string | undefined, filters: T
       { key: "bookingDate", label: "Booking date" }, { key: "status", label: "Booking status" }, { key: "traveler", label: "Traveler" },
       { key: "project", label: "Project" }, { key: "expenseType", label: "Expense type" }, { key: "currency", label: "Currency" },
       { key: "amountUsd", label: "Amount (USD)" }, { key: "billingStatus", label: "Billing status" },
+      { key: "billType", label: "Bill type" }, { key: "paymentSource", label: "Payment source" }, { key: "approvedBy", label: "Approved by" },
     ],
     rows: rows.map((row) => ({
       bookingNumber: bookingMap.get(row.bookingId)?.bookingNumber ?? "—",
@@ -296,6 +305,9 @@ export async function buildBookingsExport(userId: string | undefined, filters: T
       currency: row.currencyCode ?? "—",
       amountUsd: row.amountUsd ?? "(not converted)",
       billingStatus: row.billingStatus,
+      billType: billTypeLabel(bookingMap.get(row.bookingId)?.billType),
+      paymentSource: paymentSourceLabel(bookingMap.get(row.bookingId)?.paymentSource),
+      approvedBy: bookingMap.get(row.bookingId)?.approvedByName ?? "—",
     })),
   };
 }

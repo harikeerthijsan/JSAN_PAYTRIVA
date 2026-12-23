@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { jsonError, requirePermission } from "@/lib/api";
 import { SESSION_COOKIE } from "@/lib/auth";
 import { auditContext, recordAudit, recordAuditSafe } from "@/lib/audit";
+import { sendChangeAlert } from "@/lib/change-alerts";
 import { db } from "@/lib/db";
 import { createThrottleKey, hashToken } from "@/lib/security";
 import { changePasswordSchema } from "@/lib/validation";
@@ -72,6 +73,13 @@ export async function POST(request: NextRequest) {
       entityType: "USER", entityId: access.user.id, summary: "Employee changed their own password.",
       newValue: { passwordChangedAt: now.toISOString() }, ip, userAgent,
     });
+  });
+  // Security notice, so the employee learns about a change they did not make themselves.
+  await sendChangeAlert({
+    recipients: [access.user.id], actorId: access.user.id, includeActor: true, category: "account_security", event: "password-changed",
+    title: "Your password was changed",
+    message: "The password for your PAYTRIVA account was changed and other devices were signed out. If you did not do this, contact your administrator immediately.",
+    href: "/profile",
   });
   return NextResponse.json({ message: "Your password has been changed. Other devices have been signed out." });
 }

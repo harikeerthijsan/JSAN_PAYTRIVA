@@ -7,10 +7,21 @@ export const notificationTemplateKeys = [
   "rejection",
   "payment_confirmation",
   "ap_update",
+  "security_alert",
+  "change_alert",
 ] as const;
 
-export const defaultNotificationTemplates = notificationTemplateKeys.map((key) => ({
-  key,
-  subject: "PAYTRIVA · {{title}} · {{transactionId}}",
-  body: "{{message}}\n\nVendor: {{vendorName}}\nInvoice: {{invoiceNumber}}\nProject: {{projectName}}\nAction date/time ({{timeZone}}): {{actionDateTime}}\n\nOpen PAYTRIVA: {{href}}",
-}));
+// Alerts that are not about a single payment request leave out the request details.
+const generalAlertKeys: readonly string[] = ["security_alert", "change_alert"];
+
+export const defaultNotificationTemplates = notificationTemplateKeys.map((key) => generalAlertKeys.includes(key)
+  ? {
+      key,
+      subject: "PAYTRIVA · {{title}}",
+      body: "{{message}}\n\nDate/time ({{timeZone}}): {{actionDateTime}}\n\nOpen PAYTRIVA: {{href}}",
+    }
+  : {
+      key,
+      subject: "PAYTRIVA · {{title}} · {{transactionId}}",
+      body: "{{message}}\n\nVendor: {{vendorName}}\nInvoice: {{invoiceNumber}}\nProject: {{projectName}}\nAction date/time ({{timeZone}}): {{actionDateTime}}\n\nOpen PAYTRIVA: {{href}}",
+    });

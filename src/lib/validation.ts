@@ -21,13 +21,13 @@ export const loginSchema = z.object({
 export const inviteSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: emailSchema,
-  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER", "TRAVEL_DESK"]),
+  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER", "TRAVEL_DESK", "EXPENSE_TEAM"]),
 });
 
 export const createEmployeeSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: emailSchema,
-  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER", "TRAVEL_DESK"]),
+  roleKey: z.enum(["REQUESTOR", "ACCOUNTS_PAYABLE", "APPROVER", "TRAVEL_DESK", "EXPENSE_TEAM"]),
   password: z
     .string()
     .max(72)
@@ -49,6 +49,12 @@ export const resetPasswordSchema = activateSchema;
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(72).refine((password) => Buffer.byteLength(password, "utf8") <= 72),
   newPassword: z.string().max(72).refine((password) => passwordMeetsPolicy(password), {
+    message: "Use at least 12 characters with uppercase, lowercase, a number, and a symbol.",
+  }),
+});
+
+export const adminResetPasswordSchema = z.object({
+  password: z.string().max(72).refine((password) => passwordMeetsPolicy(password), {
     message: "Use at least 12 characters with uppercase, lowercase, a number, and a symbol.",
   }),
 });

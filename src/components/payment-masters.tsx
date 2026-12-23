@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { Plus, RefreshCw, ToggleLeft, ToggleRight } from "lucide-react";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type Master = { id?: string; code?: string; name: string; symbol?: string; decimalPlaces?: number; isActive: boolean };
 type Data = {
@@ -27,6 +28,7 @@ export function PaymentMasters() {
   const [data, setData] = useState<Data>({ entities: [], currencies: [], costCenters: [], projects: [], rates: [], financialRules: [] });
   const [section, setSection] = useState<Section>("entity");
   const [error, setError] = useState("");
+  const [confirm, confirmDialog] = useConfirm();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -92,6 +94,15 @@ export function PaymentMasters() {
   async function toggle(type: Exclude<Section, "exchangeRate">, item: Master | FinancialRule) {
     const id = item.id;
     if (!id) return;
+    if (item.isActive) {
+      const confirmed = await confirm({
+        title: `Deactivate ${item.name}?`,
+        message: <p>It will no longer appear in dropdowns for new payment requests. Existing requests keep their value. You can activate it again later.</p>,
+        confirmLabel: "Deactivate",
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
     setError("");
     const response = await fetch("/api/payment-masters", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, id, isActive: !item.isActive }) });
     const result = await response.json();
@@ -102,6 +113,7 @@ export function PaymentMasters() {
   const title = section === "entity" ? "JSAN entities" : section === "costCenter" ? "Cost centers" : section === "project" ? "Projects" : section === "exchangeRate" ? "Exchange rates" : "Financial rules";
   return (
     <div className="payment-page">
+      {confirmDialog}
       <div className="page-heading payment-heading"><div><span className="eyebrow">ADMINISTRATION</span><h1>Payment master data</h1><p>Configure entities, cost centers, projects and invoice exchange rates. Currencies are fixed to EUR, GBP and USD.</p></div></div>
       {error && <div className="payment-alert" role="alert">{error}</div>}
       {notice && <div className="payment-success" role="status">{notice}</div>}

@@ -11,6 +11,9 @@ const categoryLabels: Record<string, string> = {
   approval_decision: "Approval and rejection decisions",
   payment: "Payment confirmation",
   ap_updates: "Accounts Payable updates",
+  account_security: "Account security (role, password and access changes)",
+  change_alerts: "Important changes (payment corrections, approval matrix, travel, settings)",
+  recurring_payments: "Recurring payment drafts ready",
 };
 const templateLabels: Record<string, string> = {
   request_submitted: "Request submission and resubmission",
@@ -21,6 +24,8 @@ const templateLabels: Record<string, string> = {
   rejection: "Rejection",
   payment_confirmation: "Payment confirmation",
   ap_update: "Accounts Payable updates",
+  security_alert: "Account security alert",
+  change_alert: "Important change alert",
 };
 type Settings = {
   emailEnabled: boolean;

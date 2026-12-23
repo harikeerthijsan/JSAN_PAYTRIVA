@@ -1,0 +1,91 @@
+# Automatic checks for every push and pull request. A red result means the change should not be
+# merged or deployed until it is fixed.
+name: CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, type check, unit tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/paytriva_ci?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npx next build
+        env:
+          BACKGROUND_JOBS: disabled
+      - name: Check for known vulnerabilities in runtime packages
+        run: npm audit --omit=dev --audit-level=critical
+
+  integration:
+    name: Integration tests (real database and server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: paytriva_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/paytriva_ci?schema=public
+      APP_URL: http://127.0.0.1:3000
+      TEST_BASE_URL: http://127.0.0.1:3000
+      INITIAL_ADMIN_EMAIL: admin@paytriva-ci.example
+      INITIAL_ADMIN_PASSWORD: Ci-Only-Admin-Passw0rd!
+      INITIAL_ADMIN_NAME: CI Administrator
+      PAYTRIVA_UPLOAD_DIR: ${{ github.workspace }}/.ci-uploads
+      # The tests drive the notification jobs themselves.
+      BACKGROUND_JOBS: disabled
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npm run db:seed
+      - run: npx next build
+      - name: Start the app
+        run: |
+          npx next start -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fs http://127.0.0.1:3000/api/health > /dev/null && exit 0
+            sleep 2
+          done
+          cat server.log
+          exit 1
+      - run: npm run test:integration
+      - name: Server log
+        if: failure()
+        run: cat server.log

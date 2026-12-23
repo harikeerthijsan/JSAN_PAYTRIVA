@@ -5,7 +5,7 @@ import { jsonError, requirePermission } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
 import { MAX_DOCUMENT_BYTES, removePrivateDocument, savePrivateDocument } from "@/lib/payment-storage";
 import { DRAFT_STATUS, serializeDocument } from "@/lib/travel";
-import { MAX_TRAVEL_DOCUMENT_COUNT, isTravelDocumentKind, validateTravelFile } from "@/lib/travel-documents";
+import { MAX_TRAVEL_DOCUMENT_COUNT, isApprovalDocumentKind, isTravelDocumentKind, validateTravelFile } from "@/lib/travel-documents";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -39,6 +39,10 @@ export async function POST(request: Request, context: RouteContext) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const mimeType = validateTravelFile(file.name, file.type || "application/octet-stream", bytes);
   if (!mimeType) return jsonError("Unsupported file. Upload a PDF, XLS, XLSX, JPG/JPEG, or PNG with a matching file type.", 400);
+  if (isApprovalDocumentKind(rawKind)) {
+    if (mimeType !== "application/pdf") return jsonError("The approval document must be a PDF.", 400);
+    if (expenseId) return jsonError("The approval document applies to the whole booking, not one traveler.", 400);
+  }
 
   let storageKey: string | null = null;
   try {

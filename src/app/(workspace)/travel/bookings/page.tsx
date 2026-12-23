@@ -7,7 +7,7 @@ import { TravelBookings } from "@/components/travel-bookings";
 
 export const metadata: Metadata = { title: "Travel Management" };
 
-export default async function TravelBookingsPage({ searchParams }: { searchParams: Promise<{ status?: string; type?: string; search?: string }> }) {
+export default async function TravelBookingsPage({ searchParams }: { searchParams: Promise<{ status?: string; type?: string; search?: string; open?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
   if (!canOpenTravel(user.permissions)) redirect("/dashboard");
@@ -25,6 +25,7 @@ export default async function TravelBookingsPage({ searchParams }: { searchParam
         initialStatus={typeof params.status === "string" ? params.status : ""}
         initialType={typeof params.type === "string" ? params.type : ""}
         initialSearch={typeof params.search === "string" ? params.search : ""}
+        initialOpenId={typeof params.open === "string" ? params.open.slice(0, 64) : ""}
       />
     </div>
   );

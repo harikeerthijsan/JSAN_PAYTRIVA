@@ -5,6 +5,7 @@ import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowLeft, CalendarDays, FileText, PencilLine, Send, RotateCcw, CircleCheck, CircleX, MessageSquareMore } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { RecurringPaymentPanel } from "@/components/recurring-payment-panel";
 
 type RequestData = {
   id: string;
@@ -288,6 +289,7 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
           <div className="payment-form-actions payment-wide-field"><button className="button button-primary" type="submit" disabled={correctionBusy}>{correctionBusy ? "Saving correction…" : "Save audited correction"}</button></div>
         </form>
       </section>}
+      {canEdit && item.requestorId === currentUserId && <RecurringPaymentPanel requestId={item.id} />}
       <section className="panel payment-history-card"><div className="panel-heading"><div><h2>Request history</h2><p>Submission and status events</p></div></div>
         <ol className="payment-history">{item.history.map((entry) => <li key={entry.id}><span className="history-dot" /><div><strong>{entry.description || entry.action.replaceAll("_", " ")}</strong><small>{entry.actorName}{entry.statusLabel ? ` · ${entry.statusLabel}` : ""} · {new Date(entry.createdAt).toLocaleString()}</small></div></li>)}</ol>
       </section>

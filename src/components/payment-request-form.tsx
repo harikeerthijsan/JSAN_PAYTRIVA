@@ -2,9 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ArrowLeft, FileText, Plus, Save, Send, Trash2, UploadCloud } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, FileText, Plus, Save, Send, Sparkles, Trash2, UploadCloud } from "lucide-react";
 import { addDecimalValues, formatDecimal, multiplyToFixed } from "@/lib/payment-decimal";
+import { useConfirm } from "@/components/confirm-dialog";
+import { normalizeVendorName } from "@/lib/vendor-names";
+
+type VendorOption = { key: string; name: string; uses: number };
+
+const READABLE_FIELDS = [
+  ["vendorName", "vendor"], ["invoiceNumber", "invoice number"], ["invoiceDate", "invoice date"], ["dueDate", "due date"],
+  ["serviceStartDate", "service start"], ["serviceEndDate", "service end"], ["currencyCode", "currency"],
+  ["invoiceAmount", "invoice amount"], ["taxAmount", "tax"], ["description", "description"],
+] as const;
 
 type MasterData = {
   entities: { id: string; name: string }[];
@@ -39,6 +49,13 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [savedValues, setSavedValues] = useState<FormValues>(emptyValues);
+  const leavingRef = useRef(false);
+  const [vendors, setVendors] = useState<VendorOption[]>([]);
+  const [readerEnabled, setReaderEnabled] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [readerMessage, setReaderMessage] = useState("");
+  const [confirm, confirmDialog] = useConfirm();
   const [liveRate, setLiveRate] = useState<{ key: string; ok: boolean; rate: { usdPerUnit: string; source: string; effectiveAt: string } | null } | null>(null);
 
   useEffect(() => {
@@ -59,13 +76,15 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
             throw new Error("Only draft requests or requests awaiting clarification can be edited.");
           }
           if (active) {
-            setValues({
+            const loaded: FormValues = {
               vendorName: item.vendorName ?? "", description: item.description ?? "", billToEntityId: item.billToEntityId ?? "",
               billFrom: item.billFrom ?? "", invoiceNumber: item.invoiceNumber ?? "", invoiceDate: item.invoiceDate ?? "",
               serviceStartDate: item.serviceStartDate ?? "", serviceEndDate: item.serviceEndDate ?? "",
               currencyCode: item.currencyCode ?? "", invoiceAmount: item.invoiceAmount ?? "", taxAmount: item.taxAmount ?? "",
               dueDate: item.dueDate ?? "", costCenterId: item.costCenterId ?? "", projectId: item.projectId ?? "",
-            });
+            };
+            setValues(loaded);
+            setSavedValues(loaded);
             setDocuments(item.documents);
           }
         }
@@ -126,8 +145,103 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     return data;
   }
 
+  // Unsaved changes: edited fields, or files chosen but not yet uploaded.
+  // Vendor suggestions from earlier requests keep the same vendor spelled the same way.
+  useEffect(() => {
+    let active = true;
+    fetch("/api/vendors")
+      .then((response) => (response.ok ? response.json() : { vendors: [] }))
+      .then((result: { vendors?: VendorOption[] }) => { if (active) setVendors(result.vendors ?? []); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  // Automatic invoice reading is offered only when the server has it switched on.
+  useEffect(() => {
+    let active = true;
+    fetch("/api/invoice-reader")
+      .then((response) => (response.ok ? response.json() : { enabled: false }))
+      .then((result: { enabled?: boolean }) => { if (active) setReaderEnabled(Boolean(result.enabled)); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  async function fillFromInvoice(file: File) {
+    setReading(true);
+    setReaderMessage("");
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/api/invoice-reader", { method: "POST", body });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "The invoice could not be read.");
+      const fields = result.fields as Partial<Record<keyof FormValues, string | null>>;
+      // Only empty fields are filled, so nothing the requestor typed is overwritten.
+      const updates: Partial<FormValues> = {};
+      const filled: string[] = [];
+      for (const [key, label] of READABLE_FIELDS) {
+        const value = fields[key];
+        if (!value || values[key].trim()) continue;
+        if (key === "currencyCode" && !masters.currencies.some((currency) => currency.code === value)) continue;
+        updates[key] = value;
+        filled.push(label);
+      }
+      setValues((current) => {
+        const next = { ...current };
+        for (const [key, value] of Object.entries(updates) as [keyof FormValues, string][]) {
+          if (!next[key].trim()) next[key] = value;
+        }
+        return next;
+      });
+      setReaderMessage(filled.length
+        ? `Filled from the invoice: ${filled.join(", ")}. Please check each value before submitting.`
+        : "No empty fields could be filled from this invoice.");
+    } catch (reason) {
+      setReaderMessage(reason instanceof Error ? reason.message : "The invoice could not be read.");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  const typedVendorKey = values.vendorName.trim() ? normalizeVendorName(values.vendorName) : "";
+  const knownVendor = typedVendorKey ? vendors.find((vendor) => vendor.key === typedVendorKey) : undefined;
+  const vendorSuggestion = knownVendor && knownVendor.name !== values.vendorName.trim() ? knownVendor : undefined;
+
+  const dirty = !loading && (JSON.stringify(values) !== JSON.stringify(savedValues) || Boolean(invoiceFile) || attachmentFiles.length > 0);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (leavingRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  async function leaveForm(event: { preventDefault(): void }, href: string) {
+    if (!dirty) return;
+    event.preventDefault();
+    const confirmed = await confirm({
+      title: "Leave without saving?",
+      message: <p>Your changes to this payment request have not been saved. Use <strong>Save draft</strong> to keep them.</p>,
+      confirmLabel: "Leave without saving",
+      cancelLabel: "Keep editing",
+      danger: true,
+    });
+    if (!confirmed) return;
+    leavingRef.current = true;
+    router.push(href);
+  }
+
   async function removeDocument(document: DocumentInfo) {
     if (!requestId || busy) return;
+    const confirmed = await confirm({
+      title: "Remove this document?",
+      message: <p><strong>{document.filename}</strong> will be deleted from this request. This cannot be undone.</p>,
+      confirmLabel: "Remove document",
+      danger: true,
+    });
+    if (!confirmed) return;
     const response = await fetch(`/api/payment-requests/${requestId}/documents?documentId=${encodeURIComponent(document.id)}`, { method: "DELETE" });
     const data = await response.json();
     if (!response.ok) { setMessage(data.error ?? "Unable to remove the document."); return; }
@@ -184,7 +298,9 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
         if (updated.fields) setErrors(updated.fields);
         throw new Error(updated.error ?? "Unable to save payment request.");
       }
-      router.push(action === "submit" ? `/payment-requests/${id}` : `/payment-requests/${id}`);
+      leavingRef.current = true;
+      setSavedValues(values);
+      router.push(`/payment-requests/${id}`);
       router.refresh();
     } catch (reason) {
       const failure = reason as Error & { fields?: FieldErrors };
@@ -224,14 +340,27 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   if (loading) return <div className="payment-page"><p>Loading payment request…</p></div>;
   return (
     <div className="payment-page">
-      <Link href="/payment-requests" className="payment-back"><ArrowLeft size={15} /> Payment requests</Link>
+      {confirmDialog}
+      <Link href="/payment-requests" className="payment-back" onClick={(event) => void leaveForm(event, "/payment-requests")}><ArrowLeft size={15} /> Payment requests</Link>
+      {dirty && <p className="payment-unsaved" role="status">You have unsaved changes.</p>}
       <div className="page-heading payment-heading"><div><span className="eyebrow">{requestId ? "REQUEST UPDATE" : "NEW REQUEST"}</span><h1>{requestId ? "Edit payment request" : "Create payment request"}</h1><p>{requestId ? "Update the requested information and resubmit to AP for review." : "Enter invoice and project details. Drafts remain private until submitted."}</p></div></div>
       {message && <div className="payment-alert" role="alert">{message}</div>}
       <form className="payment-form" onSubmit={(event) => void save(event, "submit")}>
         <section className="panel payment-form-section">
           <div className="payment-section-title"><span>01</span><div><h2>Vendor &amp; invoice information</h2><p>Provide the details as shown on the invoice.</p></div></div>
           <div className="payment-field-grid">
-            {field("vendorName", "Vendor / merchant / driver name", "text", true)}
+            <label className="payment-field" key="vendorName">
+              <span>Vendor / merchant / driver name<b> *</b></span>
+              <input type="text" list="vendor-suggestions" autoComplete="off" value={values.vendorName} onChange={(event) => setField("vendorName", event.target.value)} />
+              <datalist id="vendor-suggestions">{vendors.map((vendor) => <option key={vendor.key} value={vendor.name} />)}</datalist>
+              {vendorSuggestion && (
+                <small className="vendor-hint">
+                  Already used as <strong>{vendorSuggestion.name}</strong>.{" "}
+                  <button type="button" className="text-link" onClick={() => setField("vendorName", vendorSuggestion.name)}>Use this spelling</button>
+                </small>
+              )}
+              {errors.vendorName && <small className="field-error" role="alert">{errors.vendorName}</small>}
+            </label>
             {field("invoiceNumber", "Invoice number", "text", true)}
             {field("description", "Payment description", "text", true)}
             {selectField("billToEntityId", "Bill To entity", masters.entities.map((item) => ({ value: item.id, label: item.name })), true)}
@@ -263,6 +392,13 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
         </section>
         <section className="panel payment-form-section">
           <div className="payment-section-title"><span>04</span><div><h2>Invoice &amp; attachments</h2><p>PDF, XLS, XLSX, and JPG/JPEG · up to 20 MB per file and 50 MB total.</p></div></div>
+          {readerEnabled && invoiceFile && /\.(pdf|jpe?g)$/i.test(invoiceFile.name) && (
+            <div className="invoice-reader-bar">
+              <span><Sparkles size={15} /> Fill the empty fields above from <strong>{invoiceFile.name}</strong>?</span>
+              <button className="button button-secondary" type="button" disabled={reading || busy} onClick={() => void fillFromInvoice(invoiceFile)}>{reading ? "Reading invoice…" : "Fill from invoice"}</button>
+            </div>
+          )}
+          {readerMessage && <p className="invoice-reader-message" role="status">{readerMessage}</p>}
           <div className="payment-upload-grid">
             <label className="payment-upload">
               <UploadCloud size={22} /><strong>Invoice document *</strong><small>Upload a PDF, spreadsheet, or JPG image</small>
@@ -281,7 +417,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
             {attachmentFiles.map((file, index) => <div className="payment-file-item" key={`${file.name}-${index}`}><FileText size={17} /><span><strong>{file.name}</strong><small>Selected attachment · {(file.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setAttachmentFiles((current) => current.filter((_, currentIndex) => currentIndex !== index))}><Trash2 size={16} /></button></div>)}
           </div>
         </section>
-        <div className="payment-form-actions"><Link className="button button-secondary" href="/payment-requests">Cancel</Link><button className="button button-secondary" type="button" disabled={busy} onClick={() => void save({ preventDefault() {} }, "draft")}><Save size={16} /> Save draft</button><button className="button button-primary" type="submit" disabled={busy}><Send size={15} /> {busy ? "Saving…" : "Submit request"}</button></div>
+        <div className="payment-form-actions"><Link className="button button-secondary" href="/payment-requests" onClick={(event) => void leaveForm(event, "/payment-requests")}>Cancel</Link><button className="button button-secondary" type="button" disabled={busy} onClick={() => void save({ preventDefault() {} }, "draft")}><Save size={16} /> Save draft</button><button className="button button-primary" type="submit" disabled={busy}><Send size={15} /> {busy ? "Saving…" : "Submit request"}</button></div>
       </form>
     </div>
   );

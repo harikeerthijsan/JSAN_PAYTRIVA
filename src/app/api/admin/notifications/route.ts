@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission } from "@/lib/api";
+import { auditContext, recordAudit, recordAuditSafe } from "@/lib/audit";
+import { sendChangeAlert, usersWithPermission } from "@/lib/change-alerts";
 import { deliverNotificationEmail } from "@/lib/notification-email";
 import {
   defaultNotificationCategories,
@@ -112,18 +114,62 @@ export async function PATCH(request: Request) {
     ...(encryptedPassword ? { smtpPasswordCipher: encryptedPassword } : {}),
     updatedById: auth.user.id,
   };
-  await db.$transaction([
-    db.notificationSettings.upsert({
+  const { ip, userAgent } = auditContext(request);
+  const previous = await db.$transaction(async (tx) => {
+    const previous = await tx.notificationSettings.findUnique({ where: { id: "default" } });
+    const previousTemplates = await tx.notificationTemplate.findMany({ select: { key: true, subject: true, body: true } });
+    await tx.notificationSettings.upsert({
       where: { id: "default" },
       create: { id: "default", ...data },
       update: data,
-    }),
-    ...input.templates.map((template) => db.notificationTemplate.upsert({
-      where: { key: template.key },
-      create: { ...template, updatedById: auth.user.id },
-      update: { subject: template.subject, body: template.body, updatedById: auth.user.id },
-    })),
-  ]);
+    });
+    for (const template of input.templates) {
+      await tx.notificationTemplate.upsert({
+        where: { key: template.key },
+        create: { ...template, updatedById: auth.user.id },
+        update: { subject: template.subject, body: template.body, updatedById: auth.user.id },
+      });
+    }
+    // Delivery settings decide where account and payment emails go, so every change is audited.
+    // The SMTP password itself is never recorded, only whether it was replaced.
+    const changedTemplates = input.templates
+      .filter((template) => {
+        const before = previousTemplates.find((entry) => entry.key === template.key);
+        return !before || before.subject !== template.subject || before.body !== template.body;
+      })
+      .map((template) => template.key);
+    await recordAudit(tx, {
+      actorId: auth.user.id,
+      actorName: auth.user.fullName,
+      action: "NOTIFICATION_SETTINGS_CHANGED",
+      entityType: "NOTIFICATION_SETTINGS",
+      entityId: "default",
+      summary: "Notification and email delivery settings updated.",
+      previousValue: previous ? {
+        emailEnabled: previous.emailEnabled, smtpHost: previous.smtpHost, smtpPort: previous.smtpPort, smtpSecure: previous.smtpSecure,
+        smtpUser: previous.smtpUser, smtpFrom: previous.smtpFrom, reminderHours: previous.reminderHours, enabledCategories: previous.enabledCategories,
+      } : null,
+      newValue: {
+        emailEnabled: data.emailEnabled, smtpHost: data.smtpHost, smtpPort: data.smtpPort, smtpSecure: data.smtpSecure,
+        smtpUser: data.smtpUser, smtpFrom: data.smtpFrom, reminderHours: data.reminderHours, enabledCategories: data.enabledCategories,
+        smtpPasswordReplaced: Boolean(encryptedPassword), changedTemplates,
+      },
+      ip,
+      userAgent,
+    });
+    return previous;
+  });
+  // Delivery settings control where password-reset and payment emails go: tell the other admins.
+  const deliveryChanged = !previous || previous.emailEnabled !== data.emailEnabled || previous.smtpHost !== data.smtpHost ||
+    previous.smtpPort !== data.smtpPort || previous.smtpUser !== data.smtpUser || previous.smtpFrom !== data.smtpFrom || Boolean(encryptedPassword);
+  if (deliveryChanged) {
+    await sendChangeAlert({
+      recipients: await usersWithPermission("platform:admin"), actorId: auth.user.id, category: "account_security",
+      event: "email-settings-changed", href: "/admin/notifications",
+      title: "Email delivery settings changed",
+      message: `${auth.user.fullName} changed the email delivery settings (email ${data.emailEnabled ? "enabled" : "disabled"}, server ${data.smtpHost ?? "default"}, sender ${data.smtpFrom ?? "default"}${encryptedPassword ? ", password replaced" : ""}). If this was not expected, review the settings immediately.`,
+    });
+  }
   return NextResponse.json({ ok: true, hasSmtpPassword: Boolean(encryptedPassword) || Boolean((await db.notificationSettings.findUnique({ where: { id: "default" }, select: { smtpPasswordCipher: true } }))?.smtpPasswordCipher) });
 }
 
@@ -134,6 +180,11 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return jsonError("Test delivery details must be valid JSON.", 400); }
   const parsed = z.object({ email: z.string().trim().email().max(254) }).safeParse(body);
   if (!parsed.success) return jsonError("Enter a valid recipient email address.", 400);
+  const { ip, userAgent } = auditContext(request);
+  await recordAuditSafe({
+    actorId: auth.user.id, actorName: auth.user.fullName, action: "NOTIFICATION_TEST_EMAIL_SENT",
+    entityType: "NOTIFICATION_SETTINGS", entityId: "default", newValue: { recipient: parsed.data.email }, ip, userAgent,
+  });
   try {
     await deliverNotificationEmail(parsed.data.email, {
       title: "Test email delivery",

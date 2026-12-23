@@ -51,13 +51,17 @@ export async function scheduleApprovalReminders(now = new Date()): Promise<numbe
           await tx.reminderSchedule.update({ where: { id: current.id }, data: { canceledAt: now, nextReminderAt: null } });
           return false;
         }
-        const stage = current.nextStage;
-        if (stage < 1 || stage > 3) {
+        if (current.nextStage < 1 || current.nextStage > 3) {
           await tx.reminderSchedule.update({ where: { id: current.id }, data: { nextReminderAt: null } });
           return false;
         }
+        // If later reminders are also already due (the jobs were not running for a while), send only
+        // the latest one instead of several reminders for the same request within a minute.
+        let stage = current.nextStage;
+        const stageDue = (index: number) => current.assignment.assignedAt.getTime() + hours[index - 1] * 60 * 60 * 1000 <= now.getTime();
+        while (stage < 3 && stageDue(stage + 1)) stage += 1;
         const changed = await tx.reminderSchedule.updateMany({
-          where: { id: current.id, nextReminderAt: current.nextReminderAt, nextStage: stage, canceledAt: null },
+          where: { id: current.id, nextReminderAt: current.nextReminderAt, nextStage: current.nextStage, canceledAt: null },
           data: {
             nextStage: stage + 1,
             nextReminderAt: stage < 3
@@ -121,12 +125,21 @@ export async function schedulePaymentDueNotifications(now = new Date()): Promise
     ...overdue.flatMap((request) => (request.dueDate ? [{ id: request.id, transactionId: request.transactionId, kind: "overdue" as const, dateIso: request.dueDate.toISOString().slice(0, 10) }] : [])),
     ...dueThisWeek.flatMap((request) => (request.paymentSchedule?.plannedDate ? [{ id: request.id, transactionId: request.transactionId, kind: "due_week" as const, dateIso: request.paymentSchedule.plannedDate.toISOString().slice(0, 10) }] : [])),
   ];
+  // Due-this-week fires at most once per payment week; due/overdue are keyed by the invoice due date.
+  const keyOf = (item: DueItem) => item.kind === "due_week"
+    ? `payment:${item.id}:due_week:${weekStartIso}`
+    : `payment:${item.id}:${item.kind}:${item.dateIso}`;
+  // This runs every 30 seconds: look up what was already sent in one query, so only new alerts are written.
+  const alreadySent = items.length && apUsers.length
+    ? await db.notification.findMany({
+      where: { userId: { in: apUsers.map((user) => user.id) }, eventKey: { in: items.map(keyOf) } },
+      select: { userId: true, eventKey: true },
+    })
+    : [];
+  const sent = new Set(alreadySent.map((entry) => `${entry.userId}|${entry.eventKey}`));
   let scheduled = 0;
   for (const item of items) {
-    // Due-this-week fires at most once per payment week; due/overdue are keyed by the invoice due date.
-    const eventKey = item.kind === "due_week"
-      ? `payment:${item.id}:due_week:${weekStartIso}`
-      : `payment:${item.id}:${item.kind}:${item.dateIso}`;
+    const eventKey = keyOf(item);
     const title = item.kind === "overdue" ? "Invoice overdue" : item.kind === "due_week" ? "Payment due this week" : "Payment due today";
     const message = item.kind === "overdue"
       ? `${item.transactionId} is overdue (invoice due ${item.dateIso}).`
@@ -134,6 +147,7 @@ export async function schedulePaymentDueNotifications(now = new Date()): Promise
         ? `${item.transactionId} is scheduled for payment on ${item.dateIso} in the current payment week.`
         : `${item.transactionId} is due today (${item.dateIso}).`;
     for (const recipient of apUsers) {
+      if (sent.has(`${recipient.id}|${eventKey}`)) continue;
       await db.$transaction(async (tx) => {
         await queueNotification(tx, {
           userId: recipient.id,

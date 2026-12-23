@@ -86,7 +86,20 @@ export function buildReportWhere(filters: ManagementFilters, dateOverride?: { fr
   };
 }
 
-const recordInclude = {
+// Only the columns the dashboard and reports use: large text fields are never loaded.
+const recordSelect = {
+  id: true,
+  transactionId: true,
+  status: true,
+  vendorName: true,
+  invoiceNumber: true,
+  finalValueUsd: true,
+  invoiceAmount: true,
+  currencyCode: true,
+  projectId: true,
+  dueDate: true,
+  submittedAt: true,
+  createdAt: true,
   project: { select: { name: true } },
   costCenter: { select: { name: true } },
   billToEntity: { select: { name: true } },
@@ -96,11 +109,11 @@ const recordInclude = {
   approvalAssignments: {
     orderBy: { assignedAt: "desc" as const },
     take: 1,
-    include: { approver: { select: { id: true, fullName: true } } },
+    select: { assignedAt: true, resolvedAt: true, approver: { select: { id: true, fullName: true } } },
   },
-} satisfies Prisma.PaymentRequestInclude;
+} satisfies Prisma.PaymentRequestSelect;
 
-function toRecord(item: Prisma.PaymentRequestGetPayload<{ include: typeof recordInclude }>): ReportRecord {
+function toRecord(item: Prisma.PaymentRequestGetPayload<{ select: typeof recordSelect }>): ReportRecord {
   const assignment = item.approvalAssignments[0] ?? null;
   return {
     id: item.id,
@@ -131,7 +144,7 @@ function toRecord(item: Prisma.PaymentRequestGetPayload<{ include: typeof record
 }
 
 export async function fetchReportRecords(where: Prisma.PaymentRequestWhereInput): Promise<{ records: ReportRecord[]; capped: boolean }> {
-  const items = await db.paymentRequest.findMany({ where, include: recordInclude, take: MAX_RECORDS, orderBy: { submittedAt: "desc" } });
+  const items = await db.paymentRequest.findMany({ where, select: recordSelect, take: MAX_RECORDS, orderBy: { submittedAt: "desc" } });
   return { records: items.map(toRecord), capped: items.length === MAX_RECORDS };
 }
 

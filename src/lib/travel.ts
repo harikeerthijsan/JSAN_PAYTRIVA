@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { Prisma, TravelBookingStatus } from "@/generated/prisma/client";
 import type { TravelBooking, TravelDocument, TravelExpense } from "@/generated/prisma/client";
-import { calculateNights, countTravelers, deriveMonth, travelAmountPattern } from "@/lib/travel-rules";
+import { APPROVAL_DOCUMENT_KINDS, calculateNights, countTravelers, deriveMonth, travelAmountPattern } from "@/lib/travel-rules";
 
 // Travel Management domain logic (Phase 1). This module is deliberately isolated from the
 // payment-request workflow: nothing here creates a PaymentRequest, PaymentConfirmation, or any
@@ -80,6 +80,9 @@ export const updateBookingSchema = z.object({
   amount: optionalAmount,
   currencyCode: z.string().trim().max(3).optional(),
   remarks: optionalText(1000),
+  billType: z.enum(["INTERNAL", "EXTERNAL"]).optional().or(z.literal("")),
+  approvedByName: optionalText(160),
+  paymentSource: z.enum(["PLEO", "THIRD_PARTY"]).optional().or(z.literal("")),
   expenses: z.array(expenseRowSchema).max(MAX_EXPENSE_ROWS).optional(),
 });
 
@@ -141,6 +144,9 @@ export function bookingFieldData(input: UpdateBookingInput) {
     amount: toAmount(input.amount),
     currencyCode: input.currencyCode?.trim().toUpperCase() || null,
     remarks: input.remarks?.trim() || null,
+    billType: input.billType || null,
+    approvedByName: input.approvedByName?.trim() || null,
+    paymentSource: input.paymentSource || null,
   };
 }
 
@@ -175,6 +181,9 @@ export function serializeBooking(booking: BookingWithRelations) {
     amount: decimalToString(booking.amount),
     currencyCode: booking.currencyCode,
     remarks: booking.remarks,
+    billType: booking.billType,
+    approvedByName: booking.approvedByName,
+    paymentSource: booking.paymentSource,
     month: deriveMonth(bookingDate),
     nights,
     finalizedAt: booking.finalizedAt?.toISOString() ?? null,
@@ -244,7 +253,7 @@ export const FINALIZED_STATUS = TravelBookingStatus.FINALIZED;
 export const CANCELLED_STATUS = TravelBookingStatus.CANCELLED;
 
 // Adapters from persisted records to the pure-rule shapes used by travel-rules.
-export function toRuleBooking(booking: TravelBooking) {
+export function toRuleBooking(booking: TravelBooking & { documents?: Array<Pick<TravelDocument, "kind">> }) {
   return {
     bookingType: booking.bookingType,
     supplierName: booking.supplierName,
@@ -255,6 +264,10 @@ export function toRuleBooking(booking: TravelBooking) {
     amount: decimalToString(booking.amount),
     currencyCode: booking.currencyCode,
     singleProjectEntry: booking.singleProjectEntry,
+    billType: booking.billType,
+    approvedByName: booking.approvedByName,
+    hasApprovalDocument: (booking.documents ?? []).some((document) => APPROVAL_DOCUMENT_KINDS.includes(document.kind)),
+    paymentSource: booking.paymentSource,
   };
 }
 

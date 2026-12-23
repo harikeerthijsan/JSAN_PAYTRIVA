@@ -20,7 +20,29 @@ export type RuleBooking = {
   amount: string | null;
   currencyCode: string | null;
   singleProjectEntry?: boolean;
+  billType?: string | null; // INTERNAL | EXTERNAL
+  approvedByName?: string | null;
+  hasApprovalDocument?: boolean;
+  paymentSource?: string | null; // PLEO | THIRD_PARTY
 };
+
+export const TRAVEL_PAYMENT_SOURCES = [
+  { value: "PLEO", label: "Pleo" },
+  { value: "THIRD_PARTY", label: "Third party" },
+] as const;
+
+export const TRAVEL_BILL_TYPES = [
+  { value: "INTERNAL", label: "Internal bill" },
+  { value: "EXTERNAL", label: "External bill" },
+] as const;
+
+// Approval evidence: an internal bill's approval is stored as INTERNAL_APPROVAL, an external
+// (client) bill's as CLIENT_APPROVAL. Either satisfies the approval-document requirement.
+export const APPROVAL_DOCUMENT_KINDS: readonly string[] = ["INTERNAL_APPROVAL", "CLIENT_APPROVAL"];
+
+export function approvalDocumentKind(billType: string | null | undefined): "INTERNAL_APPROVAL" | "CLIENT_APPROVAL" {
+  return billType === "EXTERNAL" ? "CLIENT_APPROVAL" : "INTERNAL_APPROVAL";
+}
 
 export type RuleExpense = {
   projectId?: string | null;
@@ -100,7 +122,7 @@ export function hasText(value: string | null | undefined): boolean {
 // can explain why certain checks are informational rather than enforced.
 export function finalizationRuleDependencies(): RuleDependency[] {
   return [
-    { rule: "DR-A1", message: "Document requirements by expense type and lifecycle stage are pending Business Owner/Admin approval; evidence uploads are optional." },
+    { rule: "DR-A1", message: "Document requirements by expense type and lifecycle stage are pending Business Owner/Admin approval; apart from the required approval PDF, evidence uploads are optional." },
     { rule: "DR-F5", message: "Per-person-per-day cap limits and eligible duration are pending Finance approval and are not evaluated here." },
     { rule: "DR-F3/F4", message: "Billed, refunded, credit-shell, and settled accounting rules are pending Finance approval and are not applied." },
     { rule: "DR-F2", message: "Supported currencies for new bookings are pending Finance confirmation; non EUR/GBP/USD values are allowed but flagged." },
@@ -127,6 +149,14 @@ export function evaluateFinalization(booking: RuleBooking, expenses: RuleExpense
   if (!hasText(booking.supplierName)) blockers.push({ code: "supplierName", message: "Supplier name is required to finalize." });
   if (!hasText(booking.bookingDate)) blockers.push({ code: "bookingDate", message: "Booking date is required to finalize." });
   if (reversed) blockers.push({ code: "dates", message: "Check-out date cannot be before check-in date." });
+  if (booking.billType !== "INTERNAL" && booking.billType !== "EXTERNAL") {
+    blockers.push({ code: "billType", message: "Select whether this is an internal or external bill." });
+  }
+  if (!hasText(booking.approvedByName)) blockers.push({ code: "approvedByName", message: "Enter the name of the person who approved this booking." });
+  if (!booking.hasApprovalDocument) blockers.push({ code: "approvalDocument", message: "Upload the approval PDF." });
+  if (booking.paymentSource !== "PLEO" && booking.paymentSource !== "THIRD_PARTY") {
+    blockers.push({ code: "paymentSource", message: "Select the payment source (Pleo or third party)." });
+  }
   if (booking.singleProjectEntry) {
     const projectId = expenses[0]?.projectId;
     if (!projectId || expenses.some((expense) => expense.projectId !== projectId)) {

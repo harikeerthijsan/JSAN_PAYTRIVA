@@ -4,6 +4,7 @@ import { PaymentStatus, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { jsonError, requireUser } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { sendChangeAlert, usersWithRole } from "@/lib/change-alerts";
 import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
 
 import { SUPPORTED_CURRENCY_CODES } from "@/lib/supported-currencies";
@@ -48,6 +49,7 @@ export async function POST(request: Request, context: RouteContext) {
           id: true,
           transactionId: true,
           status: true,
+          requestorId: true,
           paymentConfirmation: true,
         },
       });
@@ -126,10 +128,19 @@ export async function POST(request: Request, context: RouteContext) {
         entityType: "PAYMENT_REQUEST", entityId: id, summary: input.reason,
         previousValue: previousValues, newValue: correctedValues, ip, userAgent,
       });
-      return { transactionId: requestItem.transactionId, confirmation };
+      return { transactionId: requestItem.transactionId, confirmation, requestorId: requestItem.requestorId, previousValues, correctedValues };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     if ("response" in outcome) return outcome.response;
-    return NextResponse.json(outcome);
+    const { requestorId, previousValues, correctedValues, ...result } = outcome;
+    const changed = (Object.keys(correctedValues) as (keyof typeof correctedValues)[])
+      .filter((key) => key !== "exchangeRate" && key !== "exchangeRateSource" && key !== "amountPaidUsd" && previousValues[key] !== correctedValues[key]);
+    await sendChangeAlert({
+      recipients: [requestorId, ...await usersWithRole("ACCOUNTS_PAYABLE")], actorId: auth.user.id, category: "change_alerts",
+      event: "payment-corrected", requestId: id, href: `/payment-requests/${id}`,
+      title: "Paid payment corrected",
+      message: `${auth.user.fullName} corrected the payment record for ${outcome.transactionId}${changed.length ? ` (${changed.join(", ")})` : ""}. Reason: ${input.reason}`,
+    });
+    return NextResponse.json(result);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return jsonError("That payment reference is already recorded.", 409);
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return jsonError("Payment details changed while applying this correction. Refresh and retry.", 409);

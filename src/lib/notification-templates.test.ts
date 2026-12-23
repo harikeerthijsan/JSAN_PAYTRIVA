@@ -12,6 +12,8 @@ test("notification email templates cover each distinct request, approval, and pa
     "rejection",
     "payment_confirmation",
     "ap_update",
+    "security_alert",
+    "change_alert",
   ]);
   assert.equal(new Set(defaultNotificationTemplates.map((template) => template.key)).size, notificationTemplateKeys.length);
   assert.ok(defaultNotificationTemplates.every((template) => template.subject.includes("{{title}}") && template.body.includes("{{href}}")));

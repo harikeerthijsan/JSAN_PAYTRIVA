@@ -6,11 +6,13 @@ import {
   ChevronRight,
   CirclePlus,
   KeyRound,
+  LockKeyhole,
   Power,
   Search,
   UserRound,
   X,
 } from "lucide-react";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type RoleOption = { key: string; name: string };
 type PermissionOption = { key: string; description: string };
@@ -48,6 +50,10 @@ export function UsersManager() {
   const [busy, setBusy] = useState(false);
   const [permissionsFor, setPermissionsFor] = useState<UserRow | null>(null);
   const [permissionDraft, setPermissionDraft] = useState<string[]>([]);
+  const [resetFor, setResetFor] = useState<UserRow | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [confirm, confirmDialog] = useConfirm();
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -87,6 +93,31 @@ export function UsersManager() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to update user.");
     }
+  }
+
+  async function changeRole(user: UserRow, roleKey: string) {
+    const from = user.roles[0]?.role.name ?? "no role";
+    const to = roles.find((role) => role.key === roleKey)?.name ?? roleKey;
+    const confirmed = await confirm({
+      title: `Change ${user.fullName}'s role?`,
+      message: <p>From <strong>{from}</strong> to <strong>{to}</strong>. Their access changes immediately.</p>,
+      confirmLabel: "Change role",
+    });
+    if (!confirmed) return;
+    await updateUser(user.id, `/api/users/${user.id}/role`, { roleKey }, `${user.fullName}'s role updated.`);
+  }
+
+  async function toggleStatus(user: UserRow) {
+    if (user.isActive) {
+      const confirmed = await confirm({
+        title: `Deactivate ${user.fullName}?`,
+        message: <p>They will be signed out everywhere and will not be able to sign in until the account is activated again.</p>,
+        confirmLabel: "Deactivate",
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
+    await updateUser(user.id, `/api/users/${user.id}/status`, { isActive: !user.isActive }, `${user.fullName}'s account ${user.isActive ? "deactivated" : "activated"}.`);
   }
 
   async function createEmployee(event: FormEvent<HTMLFormElement>) {
@@ -139,12 +170,43 @@ export function UsersManager() {
     }
   }
 
+  function openReset(user: UserRow) {
+    setResetFor(user);
+    setResetPassword("");
+    setResetError("");
+    setNotice("");
+  }
+
+  async function submitReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetFor) return;
+    setBusy(true);
+    setResetError("");
+    try {
+      const response = await fetch(`/api/users/${resetFor.id}/password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: resetPassword }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to reset the password.");
+      setNotice(result.message);
+      setResetFor(null);
+      setResetPassword("");
+    } catch (reason) {
+      setResetError(reason instanceof Error ? reason.message : "Unable to reset the password.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
   const pages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <>
+      {confirmDialog}
       <div className="user-toolbar">
         <div className="user-filters">
           <div className="search-field">
@@ -193,7 +255,7 @@ export function UsersManager() {
                         className="role-select"
                         disabled={user.id === currentUserId}
                         value={role?.key ?? ""}
-                        onChange={(event) => void updateUser(user.id, `/api/users/${user.id}/role`, { roleKey: event.target.value }, `${user.fullName}'s role updated.`)}
+                        onChange={(event) => void changeRole(user, event.target.value)}
                       >
                         {!role && <option value="">No role</option>}
                         {roles.map((option) => <option key={option.key} value={option.key}>{option.name}</option>)}
@@ -216,10 +278,19 @@ export function UsersManager() {
                       )}
                       <button
                         className="row-action"
+                        aria-label={`Reset password for ${user.fullName}`}
+                        title="Reset password"
+                        disabled={user.id === currentUserId}
+                        onClick={() => openReset(user)}
+                      >
+                        <LockKeyhole size={16} />
+                      </button>
+                      <button
+                        className="row-action"
                         aria-label={`${user.isActive ? "Deactivate" : "Activate"} ${user.fullName}`}
                         title={user.isActive ? "Deactivate account" : "Activate account"}
                         disabled={user.id === currentUserId}
-                        onClick={() => void updateUser(user.id, `/api/users/${user.id}/status`, { isActive: !user.isActive }, `${user.fullName}'s account ${user.isActive ? "deactivated" : "activated"}.`)}
+                        onClick={() => void toggleStatus(user)}
                       >
                         <Power size={16} />
                       </button>
@@ -281,6 +352,28 @@ export function UsersManager() {
         </div>
       )}
 
+      {resetFor && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setResetFor(null); }}>
+          <section aria-labelledby="reset-title" aria-modal="true" className="modal-panel" role="dialog">
+            <div className="modal-heading">
+              <div><span className="eyebrow">ACCOUNT RECOVERY</span><h2 id="reset-title">Reset password</h2><p>{resetFor.fullName} · {resetFor.email}</p></div>
+              <button className="icon-button" aria-label="Close reset dialog" onClick={() => setResetFor(null)}><X size={19} /></button>
+            </div>
+            <form className="invite-form" onSubmit={submitReset}>
+              <label className="field-label" htmlFor="reset-password">Temporary password</label>
+              <input autoFocus autoComplete="off" className="text-input" id="reset-password" type="text" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} placeholder="At least 12 characters" required maxLength={72} />
+              <button className="text-link" type="button" onClick={() => setResetPassword(generateTemporaryPassword())}>Generate a strong password</button>
+              <p className="field-hint">Must include uppercase, lowercase, a number, and a symbol. The employee is signed out everywhere and must choose their own password when they next sign in. Share the temporary password privately.</p>
+              {resetError && <p className="form-message form-message-error" role="alert">{resetError}</p>}
+              <div className="modal-actions">
+                <button className="button button-secondary" type="button" onClick={() => setResetFor(null)}>Cancel</button>
+                <button className="button button-primary" disabled={busy || !resetPassword} type="submit">{busy ? "Resetting..." : "Reset password"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {permissionsFor && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPermissionsFor(null); }}>
           <section aria-labelledby="perm-title" aria-modal="true" className="modal-panel" role="dialog">
@@ -307,6 +400,20 @@ export function UsersManager() {
       )}
     </>
   );
+}
+
+// A 16-character temporary password that always meets the password policy. Ambiguous characters
+// (0/O, 1/l/I) are left out so it is easy to read out or type.
+function generateTemporaryPassword(): string {
+  const sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnpqrstuvwxyz", "23456789", "!@#$%^&*-_=+?"];
+  const all = sets.join("");
+  const random = (max: number) => crypto.getRandomValues(new Uint32Array(1))[0] % max;
+  const chars = [...sets.map((set) => set[random(set.length)]), ...Array.from({ length: 12 }, () => all[random(all.length)])];
+  for (let index = chars.length - 1; index > 0; index -= 1) {
+    const swap = random(index + 1);
+    [chars[index], chars[swap]] = [chars[swap], chars[index]];
+  }
+  return chars.join("");
 }
 
 function formatDate(value: string) {

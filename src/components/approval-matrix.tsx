@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Save, ShieldCheck } from "lucide-react";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type Approver = { id: string; fullName: string; email: string; isActive: boolean };
 type Threshold = {
@@ -15,6 +16,8 @@ export function ApprovalMatrix() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<Threshold[]>([]);
+  const [confirm, confirmDialog] = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -22,6 +25,7 @@ export function ApprovalMatrix() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to load approval matrix.");
       setThresholds(result.thresholds);
+      setSaved(result.thresholds);
       setApprovers(result.approvers);
       setError("");
     } catch (reason) {
@@ -40,7 +44,29 @@ export function ApprovalMatrix() {
     setMessage("");
   }
 
+  const changes = thresholds.filter((threshold) =>
+    (saved.find((entry) => entry.id === threshold.id)?.assignedApproverId ?? null) !== threshold.assignedApproverId);
+  const approverName = (id: string | null | undefined) => approvers.find((approver) => approver.id === id)?.fullName ?? "Not configured";
+
+  // Warn before closing the tab with unsaved assignments.
+  useEffect(() => {
+    if (!changes.length) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changes.length]);
+
   async function save() {
+    if (!changes.length) { setMessage("No changes to save."); return; }
+    const confirmed = await confirm({
+      title: "Save approval matrix changes?",
+      message: <>
+        <p>These approval bands will be routed to a different approver for new AP forwards:</p>
+        <ul>{changes.map((threshold) => <li key={threshold.id}><strong>{threshold.label}</strong>: {approverName(saved.find((entry) => entry.id === threshold.id)?.assignedApproverId)} → {approverName(threshold.assignedApproverId)}</li>)}</ul>
+      </>,
+      confirmLabel: "Save changes",
+    });
+    if (!confirmed) return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -63,9 +89,10 @@ export function ApprovalMatrix() {
 
   return (
     <div className="payment-page">
+      {confirmDialog}
       <div className="page-heading payment-heading">
         <div><span className="eyebrow">PAYMENT SETTINGS</span><h1>Approval matrix</h1><p>Assign active Approver-role users to the USD approval bands.</p></div>
-        <button className="button button-primary" disabled={busy} onClick={() => void save()}><Save size={15} /> Save matrix</button>
+        <button className="button button-primary" disabled={busy} onClick={() => void save()}><Save size={15} /> Save matrix{changes.length ? ` (${changes.length})` : ""}</button>
       </div>
       <div className="payment-info workflow-warning-inline"><ShieldCheck size={18} /><span>Approval bands are evaluated against the final USD value saved with the request. Changes apply to new AP forwards; existing assignments remain unchanged.</span></div>
       {thresholds.map((threshold) => {

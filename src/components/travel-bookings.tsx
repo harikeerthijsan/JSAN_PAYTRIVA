@@ -2,10 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Copy, FileText, Loader2, Plus, RefreshCw, Trash2, TriangleAlert, Upload, XCircle } from "lucide-react";
-import { TravelFinancePanel } from "@/components/travel-finance-panel";
-import { TravelImportPanel } from "@/components/travel-import-panel";
+import dynamic from "next/dynamic";
+import { useConfirm } from "@/components/confirm-dialog";
+import { ExpenseClaimCard } from "@/components/expense-claims";
+// Loaded on demand: the finance panel only opens inside a booking, and the import panel is only for Travel Desk users.
+const TravelFinancePanel = dynamic(() => import("@/components/travel-finance-panel").then((module) => module.TravelFinancePanel), {
+  loading: () => <p className="travel-muted">Loading finance details…</p>,
+});
+const TravelImportPanel = dynamic(() => import("@/components/travel-import-panel").then((module) => module.TravelImportPanel));
 import { BookingTypeSelect, ExpenseTypeSelect, TravelFieldSuggestions } from "@/components/travel-field-options";
-import { calculateNights, countTravelers, evaluateFinalization, formatTravelAmountUnits, isStayType, isTicketType, splitTravelAmount, travelAmountUnits } from "@/lib/travel-rules";
+import { APPROVAL_DOCUMENT_KINDS, TRAVEL_BILL_TYPES, TRAVEL_PAYMENT_SOURCES, approvalDocumentKind, calculateNights, countTravelers, evaluateFinalization, formatTravelAmountUnits, isStayType, isTicketType, splitTravelAmount, travelAmountUnits } from "@/lib/travel-rules";
 
 type FinanceData = { expenses: Array<{ id: string; amountEur: string | null; amountUsd: string | null; fxRate: string | null; fxRateSource: string | null; fxEffectiveDate: string | null; billingStatus: string }>; transactions: Array<{ id: string; source: string; externalId: string | null; amount: string; currencyCode: string; allocatedTotal: string; available: string; allocations: Array<{ id: string; expenseId: string; amount: string; currencyCode: string }>; linkedConfirmation: { amount: string; currencyCode: string; paymentDate: string; paymentAccount: string | null } | null; reconciliationDiscrepancy: { code: string; message: string } | null }>; refunds: Array<{ id: string; expenseId: string; status: string; currencyCode: string; expectedAmount: string | null; receivedTotal: string; receipts: Array<{ id: string; amount: string; receivedDate: string | null }> }>; creditShells: Array<{ id: string; expenseId: string | null; status: string; supplierReference: string | null; amount: string; currencyCode: string; usedTotal: string; remaining: string }>; capDependencies: Array<{ rule: string; message: string }> } | null;
 
@@ -60,6 +66,9 @@ type BookingState = {
   amount: string;
   currencyCode: string;
   remarks: string;
+  billType: string;
+  approvedByName: string;
+  paymentSource: string;
   month: string | null;
   nights: number | null;
   cancelReason: string | null;
@@ -70,11 +79,18 @@ type BookingState = {
 
 type SaveStatus = "idle" | "saving" | "saved" | "retry" | "conflict";
 
+// Matches MAX_TRAVEL_DOCUMENT_COUNT on the server (all files on a booking, approvals included).
+const MAX_EVIDENCE_FILES = 20;
 const DOCUMENT_KINDS = [
   { value: "INVOICE", label: "Invoice" },
   { value: "TICKET", label: "Ticket" },
   { value: "VOUCHER", label: "Voucher" },
 ];
+const DOCUMENT_KIND_LABELS: Record<string, string> = {
+  ...Object.fromEntries(DOCUMENT_KINDS.map((entry) => [entry.value, entry.label])),
+  INTERNAL_APPROVAL: "Approval (internal bill)",
+  CLIENT_APPROVAL: "Approval (external bill)",
+};
 const STATUS_FILTERS = [
   { value: "", label: "All statuses" },
   { value: "DRAFT", label: "Draft" },
@@ -92,6 +108,7 @@ type ApiBooking = {
   country: string | null; fromCity: string | null; toCity: string | null; checkInDate: string | null; checkOutDate: string | null;
   ticketCount: number | null; roomCount: number | null; singleProjectEntry: boolean;
   amount: string | null; currencyCode: string | null; remarks: string | null; month: string | null; nights: number | null; cancelReason: string | null;
+  billType: string | null; approvedByName: string | null; paymentSource: string | null;
   expenses: Array<{ id: string; travelerUserId: string | null; travelerName: string | null; projectId: string | null; projectName: string | null; projectCode: string | null; expenseType: string | null; currencyCode: string | null; amountLocal: string | null; amountUsd: string | null; remarks: string | null }>;
   documents: TravelDocument[];
   validation?: Validation;
@@ -107,6 +124,7 @@ function toBookingState(data: ApiBooking): BookingState {
     roomCount: data.roomCount == null ? "" : String(data.roomCount),
     singleProjectEntry: data.singleProjectEntry,
     amount: data.amount ?? "", currencyCode: data.currencyCode ?? "", remarks: data.remarks ?? "",
+    billType: data.billType ?? "", approvedByName: data.approvedByName ?? "", paymentSource: data.paymentSource ?? "",
     month: data.month, nights: data.nights, cancelReason: data.cancelReason,
     expenses: data.expenses.map((row) => ({
       id: row.id, travelerUserId: row.travelerUserId ?? "", travelerName: row.travelerName, projectId: row.projectId ?? "",
@@ -118,7 +136,7 @@ function toBookingState(data: ApiBooking): BookingState {
   };
 }
 
-export function TravelBookings({ canDraft, canFinance, canImport = false, initialStatus = "", initialType = "", initialSearch = "" }: { canDraft: boolean; canFinance: boolean; canImport?: boolean; initialStatus?: string; initialType?: string; initialSearch?: string }) {
+export function TravelBookings({ canDraft, canFinance, canImport = false, initialStatus = "", initialType = "", initialSearch = "", initialOpenId = "" }: { canDraft: boolean; canFinance: boolean; canImport?: boolean; initialStatus?: string; initialType?: string; initialSearch?: string; initialOpenId?: string }) {
   const [view, setView] = useState<"list" | "editor">("list");
   const [list, setList] = useState<ListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -164,6 +182,14 @@ export function TravelBookings({ canDraft, canFinance, canImport = false, initia
     setBooking(toBookingState(data));
     setView("editor");
   }
+
+  // Links such as /travel/bookings?open=<id> (from alerts and Expense claims) open that booking directly.
+  const openedFromLink = useRef(false);
+  useEffect(() => {
+    if (!initialOpenId || openedFromLink.current) return;
+    openedFromLink.current = true;
+    void openBooking(initialOpenId);
+  }, [initialOpenId]);
 
   async function createBooking() {
     if (creating) return;
@@ -297,6 +323,7 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
   const [cancelReason, setCancelReason] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const [finance, setFinance] = useState<FinanceData>(null);
+  const [confirm, confirmDialog] = useConfirm();
   const isDraft = state.status === "DRAFT";
   const readOnly = !isDraft || !canDraft || submitting;
   const isHotel = isStayType(state.bookingType);
@@ -310,8 +337,9 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
   const remaining = total !== null && currency && expenses.every((row) => !row.amountLocal || row.currencyCode.trim().toUpperCase() === currency)
     ? expenses.reduce((balance, row) => balance - (travelAmountUnits(row.amountLocal) ?? BigInt(0)), total)
     : null;
+  const approvalDocuments = state.documents.filter((document) => APPROVAL_DOCUMENT_KINDS.includes(document.kind));
   const validation = evaluateFinalization(
-    { ...state, amount: state.amount, currencyCode: currency },
+    { ...state, amount: state.amount, currencyCode: currency, hasApprovalDocument: approvalDocuments.length > 0 },
     expenses,
   );
 
@@ -366,6 +394,9 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
               amount: current.amount,
               currencyCode: current.currencyCode,
               remarks: current.remarks,
+              billType: current.billType,
+              approvedByName: current.approvedByName,
+              paymentSource: current.paymentSource,
               expenses: allocatedExpenses(current),
             }),
           });
@@ -504,20 +535,39 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
     }
   }
 
-  async function uploadEvidence(kind: string, expenseId: string, file: File) {
-    setActionError("");
+  // Uploads one file; returns an error message, or null when it was saved.
+  async function uploadEvidence(kind: string, expenseId: string, file: File): Promise<string | null> {
     const form = new FormData();
     form.set("kind", kind);
     if (expenseId) form.set("expenseId", expenseId);
     form.set("file", file);
-    const response = await fetch(`/api/travel/bookings/${stateRef.current.id}/documents`, { method: "POST", body: form });
-    const data = await response.json();
-    if (!response.ok) { setActionError(data.error ?? "Unable to upload evidence."); return; }
-    stateRef.current = { ...stateRef.current, documents: [...stateRef.current.documents, data] };
-    setState(stateRef.current);
+    try {
+      const response = await fetch(`/api/travel/bookings/${stateRef.current.id}/documents`, { method: "POST", body: form });
+      const data = await response.json();
+      if (!response.ok) return data.error ?? "Unable to upload evidence.";
+      stateRef.current = { ...stateRef.current, documents: [...stateRef.current.documents, data] };
+      setState(stateRef.current);
+      return null;
+    } catch {
+      return "Network error while uploading.";
+    }
+  }
+
+  async function uploadApproval(file: File) {
+    setActionError("");
+    const failure = await uploadEvidence(approvalDocumentKind(stateRef.current.billType), "", file);
+    if (failure) setActionError(failure);
   }
 
   async function removeEvidence(documentId: string) {
+    const document = stateRef.current.documents.find((entry) => entry.id === documentId);
+    const confirmed = await confirm({
+      title: "Remove this file?",
+      message: <p><strong>{document?.filename ?? "This file"}</strong> will be deleted from the booking. This cannot be undone.</p>,
+      confirmLabel: "Remove file",
+      danger: true,
+    });
+    if (!confirmed) return;
     const response = await fetch(`/api/travel/bookings/${stateRef.current.id}/documents?documentId=${encodeURIComponent(documentId)}`, { method: "DELETE" });
     const data = await response.json();
     if (!response.ok) { setActionError(data.error ?? "Unable to remove evidence."); return; }
@@ -545,6 +595,7 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
 
   return (
     <div className="panel travel-panel travel-editor">
+      {confirmDialog}
       {!readOnly && <TravelFieldSuggestions />}
       <div className="travel-editor-top">
         <button className="payment-back" type="button" disabled={submitting} onClick={async () => { if (readOnly || await flush()) onBack(); }}><ArrowLeft size={15} /> All bookings</button>
@@ -556,6 +607,7 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
       </div>
 
       {state.status === "CANCELLED" && <div className="travel-conflict" role="status"><XCircle size={16} /><div><strong>This booking is cancelled.</strong><span>Reason: {state.cancelReason}. Evidence is retained. No refund, credit, or payment change was made.</span></div></div>}
+      {state.status !== "DRAFT" && state.billType === "EXTERNAL" && <ExpenseClaimCard bookingId={state.id} />}
       {state.status === "FINALIZED" && <div className="travel-finalized" role="status"><Check size={16} /><div><strong>This booking is finalized.</strong><span>It is read-only. You can copy it into a new draft or cancel it.</span></div></div>}
       {status === "conflict" && <div className="travel-conflict" role="alert"><TriangleAlert size={16} /><div><strong>This booking changed in another session.</strong><span>Your edits are kept here and have not been saved. Reload to replace them with the saved values.</span></div><button className="button button-secondary" type="button" onClick={() => void refresh()}><RefreshCw size={14} /> Reload latest</button></div>}
       {status === "retry" && <div className="payment-alert" role="alert">{error || "Unable to save."} <button className="table-action" type="button" onClick={() => void flush()}>Retry</button></div>}
@@ -614,6 +666,31 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
             </p>}
           </>
         )}
+      </section>
+
+      <section className="travel-section">
+        <h2>Billing and approval</h2>
+        <div className="payment-field-grid">
+          <label className="payment-field">
+            <span>Bill type <span className="travel-required" aria-hidden="true">*</span></span>
+            <select required value={state.billType} disabled={readOnly} onChange={(event) => setField("billType", event.target.value)}>
+              <option value="">Select internal or external</option>
+              {TRAVEL_BILL_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+          <label className="payment-field">
+            <span>Payment source <span className="travel-required" aria-hidden="true">*</span></span>
+            <select required value={state.paymentSource} disabled={readOnly} onChange={(event) => setField("paymentSource", event.target.value)}>
+              <option value="">Select Pleo or third party</option>
+              {TRAVEL_PAYMENT_SOURCES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+          <label className="payment-field">
+            <span>Approved by <span className="travel-required" aria-hidden="true">*</span></span>
+            <input required type="text" maxLength={160} placeholder="Name of the person who approved" value={state.approvedByName} readOnly={readOnly} onChange={(event) => setField("approvedByName", event.target.value)} />
+          </label>
+        </div>
+        <ApprovalUpload documents={approvalDocuments} readOnly={readOnly} onUpload={uploadApproval} onRemove={removeEvidence} />
       </section>
 
       <details className="travel-advanced">
@@ -715,23 +792,84 @@ function ExpenseRows({ state, readOnly, addRow, removeRow, updateRow }: { state:
   );
 }
 
-function EvidencePanel({ state, readOnly, onUpload, onRemove }: { state: BookingState; readOnly: boolean; onUpload: (kind: string, expenseId: string, file: File) => Promise<void>; onRemove: (id: string) => Promise<void> }) {
-  const [kind, setKind] = useState("INVOICE");
-  const [expenseId, setExpenseId] = useState("");
+function ApprovalUpload({ documents, readOnly, onUpload, onRemove }: { documents: TravelDocument[]; readOnly: boolean; onUpload: (file: File) => Promise<void>; onRemove: (id: string) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   async function onFile(file: File | null) {
     if (!file) return;
+    setError("");
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      setError("The approval document must be a PDF.");
+      if (inputRef.current) inputRef.current.value = "";
+      return;
+    }
     setBusy(true);
-    await onUpload(kind, expenseId, file);
+    await onUpload(file);
     setBusy(false);
     if (inputRef.current) inputRef.current.value = "";
   }
 
   return (
     <div className="travel-subsection">
-      <div className="travel-section-head"><h3>Evidence (optional)</h3></div>
+      <div className="travel-section-head"><h3>Approval document (PDF) <span className="travel-required" aria-hidden="true">*</span></h3></div>
+      {documents.length > 0 ? (
+        <div className="travel-file-list">
+          {documents.map((document) => (
+            <div className="payment-file-item" key={document.id}>
+              <FileText size={17} />
+              <span><strong>{document.filename}</strong><small>{DOCUMENT_KIND_LABELS[document.kind] ?? document.kind} · {(document.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span>
+              <a className="table-action" href={`/api/travel/documents/${document.id}`}>Download</a>
+              {!readOnly && <button className="icon-button" type="button" aria-label={`Remove ${document.filename}`} onClick={() => void onRemove(document.id)}><Trash2 size={15} /></button>}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="travel-muted">No approval document uploaded.</p>
+      )}
+      {!readOnly && (
+        <div className="travel-evidence-upload">
+          <label className="button button-secondary"><Upload size={14} /> {busy ? "Uploading…" : documents.length ? "Upload another PDF" : "Upload approval PDF"}<input ref={inputRef} type="file" hidden accept=".pdf,application/pdf" onChange={(event) => void onFile(event.target.files?.[0] ?? null)} /></label>
+        </div>
+      )}
+      {error && <p className="travel-required" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+function EvidencePanel({ state, readOnly, onUpload, onRemove }: { state: BookingState; readOnly: boolean; onUpload: (kind: string, expenseId: string, file: File) => Promise<string | null>; onRemove: (id: string) => Promise<void> }) {
+  const documents = state.documents.filter((document) => !APPROVAL_DOCUMENT_KINDS.includes(document.kind));
+  const [kind, setKind] = useState("INVOICE");
+  const [expenseId, setExpenseId] = useState("");
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [result, setResult] = useState<{ saved: number; failures: string[] } | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const remainingSlots = Math.max(0, MAX_EVIDENCE_FILES - state.documents.length);
+
+  // Upload the selected files one after another so each is validated and saved individually.
+  async function onFiles(list: FileList | null) {
+    const files = list ? Array.from(list) : [];
+    if (inputRef.current) inputRef.current.value = "";
+    if (!files.length) return;
+    const failures: string[] = [];
+    const accepted = files.slice(0, remainingSlots);
+    for (const file of files.slice(remainingSlots)) failures.push(`${file.name}: this booking can hold at most ${MAX_EVIDENCE_FILES} files.`);
+    let saved = 0;
+    setResult(null);
+    for (const [index, file] of accepted.entries()) {
+      setProgress({ done: index, total: accepted.length });
+      const failure = await onUpload(kind, expenseId, file);
+      if (failure) failures.push(`${file.name}: ${failure}`);
+      else saved += 1;
+    }
+    setProgress(null);
+    setResult({ saved, failures });
+  }
+
+  return (
+    <div className="travel-subsection">
+      <div className="travel-section-head"><h3>Invoices and other evidence (optional)</h3></div>
       {!readOnly && (
         <div className="travel-evidence-upload">
           <select value={kind} onChange={(event) => setKind(event.target.value)} aria-label="Evidence type">{DOCUMENT_KINDS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
@@ -739,17 +877,30 @@ function EvidencePanel({ state, readOnly, onUpload, onRemove }: { state: Booking
             <option value="">Shared (whole reservation)</option>
             {state.expenses.map((row, index) => <option key={row.id} value={row.id}>Traveler {index + 1}{row.travelerName ? ` — ${row.travelerName}` : ""}</option>)}
           </select>
-          <label className="button button-secondary"><Upload size={14} /> {busy ? "Uploading…" : "Upload file"}<input ref={inputRef} type="file" hidden accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png" onChange={(event) => void onFile(event.target.files?.[0] ?? null)} /></label>
+          <label className={`button button-secondary${progress || !remainingSlots ? " button-disabled" : ""}`} aria-disabled={Boolean(progress) || !remainingSlots}>
+            <Upload size={14} /> {progress ? `Uploading ${progress.done + 1} of ${progress.total}…` : "Upload files"}
+            <input ref={inputRef} type="file" hidden multiple disabled={Boolean(progress) || !remainingSlots} accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png" onChange={(event) => void onFiles(event.target.files)} />
+          </label>
         </div>
       )}
-      {state.documents.length === 0 ? (
+      {!readOnly && <p className="travel-muted">You can select several files at once (for example, all invoices). Up to {MAX_EVIDENCE_FILES} files per booking; {remainingSlots} remaining.</p>}
+      {result && (result.failures.length > 0 ? (
+        <div className="payment-alert" role="alert">
+          {result.saved > 0 && <p>{result.saved} file(s) uploaded.</p>}
+          <p>{result.failures.length} file(s) could not be uploaded:</p>
+          <ul>{result.failures.map((failure) => <li key={failure}>{failure}</li>)}</ul>
+        </div>
+      ) : (
+        <p className="travel-muted" role="status">{result.saved} file(s) uploaded.</p>
+      ))}
+      {documents.length === 0 ? (
         <p className="travel-muted">No evidence attached.</p>
       ) : (
         <div className="travel-file-list">
-          {state.documents.map((document) => (
+          {documents.map((document) => (
             <div className="payment-file-item" key={document.id}>
               <FileText size={17} />
-              <span><strong>{document.filename}</strong><small>{DOCUMENT_KINDS.find((entry) => entry.value === document.kind)?.label ?? document.kind}{document.expenseId ? " · traveler-scoped" : " · shared"} · {(document.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span>
+              <span><strong>{document.filename}</strong><small>{DOCUMENT_KIND_LABELS[document.kind] ?? document.kind}{document.expenseId ? " · traveler-scoped" : " · shared"} · {(document.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span>
               <a className="table-action" href={`/api/travel/documents/${document.id}`}>Download</a>
               {!readOnly && <button className="icon-button" type="button" aria-label={`Remove ${document.filename}`} onClick={() => void onRemove(document.id)}><Trash2 size={15} /></button>}
             </div>

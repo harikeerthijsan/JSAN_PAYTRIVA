@@ -14,6 +14,7 @@ const roleDefinitions = [
   { key: "ACCOUNTS_PAYABLE", name: "Accounts Payable", description: "Access to AP workspace and permitted user administration." },
   { key: "APPROVER", name: "Approver", description: "Access to assigned approval workspace." },
   { key: "TRAVEL_DESK", name: "Travel Desk", description: "Manage travel bookings, drafts, finance, and recurring imports." },
+  { key: "EXPENSE_TEAM", name: "Expense Team", description: "Assign expense numbers to external travel bookings and record the client's claim decision." },
 ] as const;
 
 const permissionDefinitions = [
@@ -39,6 +40,7 @@ const permissionDefinitions = [
   { key: "travel:finance", description: "Manage travel payment transactions, allocations, FX, billing, refunds, and credit shells, and view restricted travel financial detail." },
   { key: "travel:import", description: "Download the travel import template, and preview and confirm recurring Excel imports." },
   { key: "travel:read_all", description: "View travel bookings, finance detail, and reports across all employees (read-only; writes stay creator-scoped)." },
+  { key: "travel:expense", description: "Manage expense claims for finalized external travel bookings: expense number, status, approved amount and comments." },
 ] as const;
 
 const rolePermissions: Record<string, string[]> = {
@@ -62,6 +64,7 @@ const rolePermissions: Record<string, string[]> = {
     "travel:finance",
     "travel:import",
   ],
+  EXPENSE_TEAM: ["profile:read", "profile:write", "travel:access", "travel:read_all", "travel:expense"],
 };
 
 async function seedRoleLogins(adminId: string, adminEmail: string, initialPassword: string) {

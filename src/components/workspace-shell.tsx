@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/brand";
 
+const NOTIFICATION_POLL_MS = 60_000;
+
 type SessionUser = {
   id: string;
   fullName: string;
@@ -99,7 +101,9 @@ export function WorkspaceShell({
 
   const loadNotifications = useCallback(async () => {
     try {
-      const response = await fetch("/api/notifications");
+      const response = await fetch("/api/notifications", { cache: "no-store" });
+      // The session ended (signed out elsewhere, expired, or password reset): return to sign-in.
+      if (response.status === 401) { router.replace("/"); router.refresh(); return; }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to load notifications.");
       setNotifications(result.items);
@@ -108,11 +112,22 @@ export function WorkspaceShell({
     } catch (reason) {
       setNotificationError(reason instanceof Error ? reason.message : "Unable to load notifications.");
     }
-  }, []);
+  }, [router]);
 
+  // Keep the bell current: check now, every minute while the tab is visible, and as soon as the
+  // user returns to the tab. Hidden tabs do not poll, so idle browsers add no server load.
   useEffect(() => {
-    const timer = window.setTimeout(() => { void loadNotifications(); }, 0);
-    return () => window.clearTimeout(timer);
+    const first = window.setTimeout(() => { void loadNotifications(); }, 0);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadNotifications();
+    }, NOTIFICATION_POLL_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") void loadNotifications(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [loadNotifications]);
 
   async function markNotificationRead(id?: string) {

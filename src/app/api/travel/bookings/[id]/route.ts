@@ -1,4 +1,4 @@
-import { canOpenTravel } from "@/lib/travel-access";
+import { canOpenTravel, canReadTravelBooking } from "@/lib/travel-access";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
@@ -6,7 +6,6 @@ import { jsonError, requirePermission, requireUser } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
 import {
   TRAVEL_DRAFT,
-  TRAVEL_READ_ALL,
   DRAFT_STATUS,
   updateBookingSchema,
   bookingFieldData,
@@ -52,8 +51,7 @@ export async function GET(_request: Request, context: RouteContext) {
   const booking = await db.travelBooking.findUnique({ where: { id }, include: detailInclude });
   // Creator-scoped by default; org-wide readers (travel:read_all) may open any booking. A booking the
   // caller may not read is reported as not found, never leaked.
-  const canReadAll = auth.user.permissions.includes(TRAVEL_READ_ALL);
-  if (!booking || (booking.createdById !== auth.user.id && !canReadAll)) return jsonError("Travel booking not found.", 404);
+  if (!booking || !canReadTravelBooking(auth.user.permissions, auth.user.id, booking)) return jsonError("Travel booking not found.", 404);
   // Review/validation summary (excludes the duplicate scan, which has its own endpoint).
   const validation = evaluateFinalization(toRuleBooking(booking), toRuleExpenses(booking.expenses));
 

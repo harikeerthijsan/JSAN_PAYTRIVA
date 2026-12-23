@@ -14,7 +14,7 @@ type NotificationItem = {
   readAt: string | null;
 };
 type PageData = { items: NotificationItem[]; total: number; pages: number; page: number; unread: number };
-const types = ["request_submitted", "approval_request", "approval_reminder", "clarification", "approval_decision", "payment", "ap_updates"];
+const types = ["request_submitted", "approval_request", "approval_reminder", "clarification", "approval_decision", "payment", "ap_updates", "account_security", "change_alerts", "recurring_payments"];
 
 export function NotificationCenter({ timeZone }: { timeZone: string }) {
   const [data, setData] = useState<PageData>({ items: [], total: 0, pages: 0, page: 1, unread: 0 });

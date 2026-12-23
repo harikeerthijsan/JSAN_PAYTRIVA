@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
-import { TRAVEL_DRAFT, CANCELLED_STATUS, cancelBookingSchema, serializeBooking } from "@/lib/travel";
+import { sendChangeAlert, usersWithPermission } from "@/lib/change-alerts";
+import { TRAVEL_DRAFT, TRAVEL_READ_ALL, CANCELLED_STATUS, FINALIZED_STATUS, cancelBookingSchema, serializeBooking } from "@/lib/travel";
 
 type RouteContext = { params: Promise<{ id: string }> };
 const bookingInclude = {
@@ -54,6 +55,12 @@ export async function POST(request: Request, context: RouteContext) {
       return canceled;
     });
     if (!result) return jsonError("This booking changed since you loaded it. Reload to continue.", 409);
+    await sendChangeAlert({
+      recipients: await usersWithPermission(TRAVEL_READ_ALL), actorId: access.user.id, category: "change_alerts",
+      event: "travel-cancelled", href: "/travel/bookings",
+      title: current.status === FINALIZED_STATUS ? "Finalized travel booking cancelled" : "Travel booking cancelled",
+      message: `${access.user.fullName} cancelled travel booking ${result.bookingNumber ?? result.supplierName ?? id}. Reason: ${parsed.data.reason}`,
+    });
     return NextResponse.json(serializeBooking(result));
   } catch (error) {
     console.error("Travel booking cancel failed.", error);

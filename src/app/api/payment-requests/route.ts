@@ -9,7 +9,7 @@ import {
   newTransactionId,
   paymentStatusLabel,
 } from "@/lib/payment-requests";
-import { duplicateInvoiceKey, calculatePaymentValues } from "@/lib/payment-calculations";
+import { duplicateInvoiceKey, duplicateInvoiceKeys, calculatePaymentValues } from "@/lib/payment-calculations";
 import { paymentDraftSchema, validateDraftFields, validateSubmission } from "@/lib/payment-validation";
 import { auditContext, recordAudit } from "@/lib/audit";
 import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
@@ -163,8 +163,8 @@ export async function POST(request: Request) {
         ? duplicateInvoiceKey(input.vendorName!, input.invoiceNumber!, input.invoiceAmount!)
         : null;
       if (duplicateKey) {
-        const duplicate = await tx.paymentRequest.findUnique({
-          where: { duplicateKey },
+        const duplicate = await tx.paymentRequest.findFirst({
+          where: { duplicateKey: { in: duplicateInvoiceKeys(input.vendorName!, input.invoiceNumber!, input.invoiceAmount!) } },
           select: { id: true, transactionId: true, requestorId: true, status: true },
         });
         if (duplicate) {

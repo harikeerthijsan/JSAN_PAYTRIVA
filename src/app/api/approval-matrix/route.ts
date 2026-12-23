@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { sendChangeAlert, usersWithPermission, usersWithRole } from "@/lib/change-alerts";
 
 class MatrixValidationError extends Error {}
 
@@ -46,9 +47,10 @@ export async function PATCH(request: Request) {
   const values = assignments as { thresholdId: string; approverId: string | null }[];
   if (new Set(values.map((entry) => entry.thresholdId)).size !== values.length) return jsonError("Each threshold may only appear once.", 400);
   const { ip, userAgent } = auditContext(request);
+  const changes: { label: string; previous: string | null; next: string | null }[] = [];
   try {
     await db.$transaction(async (tx) => {
-      const thresholds = await tx.approvalThreshold.findMany({ select: { id: true, assignedApproverId: true } });
+      const thresholds = await tx.approvalThreshold.findMany({ select: { id: true, label: true, assignedApproverId: true } });
       if (thresholds.length !== values.length || thresholds.some((threshold) => !values.some((entry) => entry.thresholdId === threshold.id))) {
         throw new MatrixValidationError("The approval matrix changed. Refresh and retry.");
       }
@@ -65,6 +67,7 @@ export async function PATCH(request: Request) {
           data: { assignedApproverId: entry.approverId },
         });
         if (previous !== entry.approverId) {
+          changes.push({ label: thresholds.find((threshold) => threshold.id === entry.thresholdId)?.label ?? "Approval band", previous, next: entry.approverId });
           await recordAudit(tx, {
             actorId: auth.user.id,
             actorName: auth.user.fullName,
@@ -83,6 +86,19 @@ export async function PATCH(request: Request) {
     if (error instanceof MatrixValidationError) return jsonError(error.message, 400);
     console.error("Approval matrix update failed.", error);
     return jsonError("Approval matrix could not be saved. Please try again.", 500);
+  }
+  if (changes.length) {
+    const ids = [...new Set(changes.flatMap((change) => [change.previous, change.next]).filter((value): value is string => Boolean(value)))];
+    const names = new Map((await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } })).map((user) => [user.id, user.fullName]));
+    const name = (userId: string | null) => (userId && names.get(userId)) || "Not configured";
+    const summary = changes.map((change) => `${change.label}: ${name(change.previous)} → ${name(change.next)}`).join("; ");
+    // Finance administrators, AP and every approver who gained or lost a band are told.
+    await sendChangeAlert({
+      recipients: [...ids, ...await usersWithPermission("payments:manage_masters"), ...await usersWithRole("ACCOUNTS_PAYABLE")],
+      actorId: auth.user.id, category: "change_alerts", event: "approval-matrix-changed", href: "/admin/approval-matrix",
+      title: "Approval matrix changed",
+      message: `${auth.user.fullName} changed who approves payment requests. ${summary}. New AP forwards use these assignments.`,
+    });
   }
   return NextResponse.json({ ok: true });
 }

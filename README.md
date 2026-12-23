@@ -55,6 +55,10 @@ Roles and permissions are persisted in the database. The standard roles receive 
 | Requestor | Own profile and own payment requests |
 | Accounts Payable | AP workspace, employee directory, employee creation, role assignment, account activation/deactivation, submitted payment requests |
 | Approver | Assigned approval workspace |
+| Travel Desk | Own travel bookings: drafts, finalization, finance and recurring imports |
+| Expense Team | Read all travel bookings, and manage expense claims (`travel:expense`) for finalized external bookings |
+
+**Expense claims:** when the Travel Desk finalizes a booking marked as an external bill, the Expense Team is alerted and the booking appears under **Travel Management → Expense claims**. The team enters the expense number, then records the client's reply as In progress, On hold, Rejected or Approved (with the approved amount and currency) and comments. A reason is required for On hold, Rejected and any change to an approved claim. Every update is kept in the claim history and the audit log, the booking's creator is alerted, and the list can be exported to Excel. Internal bills never go to the Expense Team. Cancelled bookings keep their claim history but the claim can no longer be changed.
 
 Payment master data and exchange rates require the explicit `payments:manage_masters` permission. AP membership does not automatically grant platform administration or master-data administration. Requestors can only read and change their own drafts and requests. AP users can read submitted requests, but never drafts.
 
@@ -98,14 +102,13 @@ Email messages use JSAN-branded templates and a database-backed outbox. Failed d
 
 Administrators can edit distinct templates for request submission, approval assignment, approval reminders, clarifications/returns, approval confirmation, rejection, payment confirmation, and AP updates. Category controls independently enable or disable groups of in-app and email notifications.
 
-Run the persisted-job worker under a process supervisor in each production deployment:
+Background jobs run **inside the web server** in production (started from `src/instrumentation.ts`): every 30 seconds they create recurring payment drafts, schedule approval reminders, due/overdue AP notifications and travel reminders, and send queued email; every hour they remove expired sessions, old account links and sign-in lockouts. A database lease (`JobLease` table) ensures only one instance runs each cycle, so several app instances, or the optional standalone worker, never process the same work twice. Set `BACKGROUND_JOBS=disabled` to turn the in-app jobs off, or `BACKGROUND_JOBS=enabled` to run them in development. The standalone worker is still available:
 
 ```powershell
 npm run notifications:worker
 ```
 
-The worker polls the database every 30 seconds for scheduled approval reminders, due/overdue AP notifications, and retryable email. It should be kept running independently of web requests (for example, as a Windows service or a supervised container process). Starting the Next.js app alone does not run scheduled jobs. No browser timer is used.
-
+Alerts are also sent, in the app and by email when configured, for account security changes (role, permissions, activation, password changed or reset, email delivery settings) and important changes (paid payment corrections, approval matrix, manually entered exchange rates, travel bookings finalized or cancelled). Administrators can switch each category on or off.
 Notification endpoints:
 
 | Method | Endpoint | Purpose |
@@ -116,13 +119,17 @@ Notification endpoints:
 | PATCH | `/api/admin/notifications` | Admin-only notification settings and template updates |
 | POST | `/api/admin/notifications` | Admin-only test email delivery |
 
-Email delivery is asynchronous and requires the worker. Deploy and apply the notification database migration after the earlier payment-processing migration before starting web or worker processes.
+Email delivery is asynchronous and handled by the background jobs. Deploy and apply the notification database migration after the earlier payment-processing migration before starting web or worker processes.
 
 Entities, currencies, cost centers, projects, and exchange rates are managed under **Payment settings** by users with `payments:manage_masters`. Exchange rates are entered by an authorized administrator as USD per one unit of foreign currency, with a source and effective date. USD is treated as the base currency at 1:1; no other rate is guessed or hardcoded. Rates are also fetched automatically from Frankfurter (api.frankfurter.dev) for the invoice, payment, or booking date when no rate is saved for that day; a manually entered rate for a date takes precedence. A request submission uses the latest configured rate effective on or before its invoice date and saves the rate, source, and effective date used. Missing rates block submission.
 
 Invoices and attachments accept PDF, XLS, XLSX, and JPG/JPEG, with extension, MIME type, and file-signature checks. Files are stored outside the public directory under random private storage keys. Downloads and previews are served through authenticated routes after owner/AP permission checks. Configure persistent private storage before production deployment; multi-instance deployments need shared private object storage or a shared private volume.
 
-The duplicate guard normalizes vendor, invoice number, and invoice value and stores a unique fingerprint for submitted requests. The database unique constraint prevents concurrent duplicates; drafts do not reserve an invoice fingerprint.
+The duplicate guard normalizes vendor (case, accents, punctuation and legal forms such as Ltd/Limited/Inc are ignored), invoice number (separators and leading zeros are ignored), and invoice value, and stores a unique fingerprint for submitted requests. The payment form suggests vendor names already in use and offers the existing spelling when a variant is typed.
+
+**Recurring payments:** on a submitted request, the requestor can choose **Make recurring** (monthly, every 3 months or yearly, on a day of the month). On each due date a pre-filled draft is created and the requestor is notified to add the new invoice and submit it through the normal approval workflow.
+
+**Fill from invoice (optional):** when `ANTHROPIC_API_KEY` is set on the server, the payment form offers to fill empty fields from an uploaded PDF or JPEG invoice using Claude (`INVOICE_READER_MODEL`, default `claude-opus-5-6`). The file is sent to Anthropic's API for reading and is not stored by this feature; the requestor checks every value before submitting. Leave the key unset to keep the feature off. The database unique constraint prevents concurrent duplicates; drafts do not reserve an invoice fingerprint.
 
 `platform:admin` and `reports:access` are not included in any standard role. Platform administrators grant them as explicit per-user permissions from the employee screen in **User management** (at creation or via **Manage access**). Both pages and API handlers check permissions on the server; hiding a navigation link is not an authorization boundary. Employee profile, role, status, and permission endpoints are independent of frontend checks. All administrative and payment-sensitive actions are recorded in the centralized audit log (`/admin/audit`, `platform:admin` only).
 

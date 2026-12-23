@@ -10,6 +10,9 @@ export const notificationCategories = [
   "approval_decision",
   "payment",
   "ap_updates",
+  "account_security",
+  "change_alerts",
+  "recurring_payments",
 ] as const;
 
 export type NotificationCategory = typeof notificationCategories[number];
@@ -19,8 +22,9 @@ export const defaultNotificationCategories = Object.fromEntries(notificationCate
 export function validNotificationCategories(value: unknown): Record<NotificationCategory, boolean> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  if (!notificationCategories.every((key) => typeof record[key] === "boolean")) return null;
-  return Object.fromEntries(notificationCategories.map((key) => [key, record[key]])) as Record<NotificationCategory, boolean>;
+  // Categories added after the settings were last saved default to enabled.
+  if (!notificationCategories.every((key) => record[key] === undefined || typeof record[key] === "boolean")) return null;
+  return Object.fromEntries(notificationCategories.map((key) => [key, record[key] ?? true])) as Record<NotificationCategory, boolean>;
 }
 
 export function validReminderHours(value: unknown): number[] | null {

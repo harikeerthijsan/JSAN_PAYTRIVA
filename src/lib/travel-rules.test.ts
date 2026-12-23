@@ -54,10 +54,11 @@ test("single-project finalization verifies both the project and the allocation t
 const completeBooking: RuleBooking = {
   bookingType: "Hotels", supplierName: "Booking.com", supplierReference: "BR-1",
   bookingDate: "2026-08-01", checkInDate: "2026-08-01", checkOutDate: "2026-08-03", amount: "200", currencyCode: "EUR",
+  billType: "INTERNAL", approvedByName: "Priya Manager", hasApprovalDocument: true, paymentSource: "PLEO",
 };
 const validExpense: RuleExpense = { expenseType: "Hotels", currencyCode: "EUR", amountLocal: "200" };
 
-test("evaluateFinalization passes a complete booking without evidence", () => {
+test("evaluateFinalization passes a complete booking with only the approval document", () => {
   const result = evaluateFinalization(completeBooking, [validExpense]);
   assert.equal(result.blockers.length, 0);
   assert.equal(result.month, "AUG");
@@ -76,6 +77,20 @@ test("evaluateFinalization blocks an empty draft with actionable field errors", 
   assert.ok(codes.includes("supplierName"));
   assert.ok(codes.includes("bookingDate"));
   assert.ok(codes.includes("expenses"));
+  assert.ok(codes.includes("billType"));
+  assert.ok(codes.includes("approvedByName"));
+  assert.ok(codes.includes("approvalDocument"));
+  assert.ok(codes.includes("paymentSource"));
+});
+
+test("evaluateFinalization requires bill type, payment source, approver name, and approval PDF", () => {
+  const codes = (booking: RuleBooking) => evaluateFinalization(booking, [validExpense]).blockers.map(({ code }) => code);
+  assert.deepEqual(codes({ ...completeBooking, billType: "EXTERNAL" }), []);
+  assert.deepEqual(codes({ ...completeBooking, billType: "OTHER" }), ["billType"]);
+  assert.deepEqual(codes({ ...completeBooking, approvedByName: "   " }), ["approvedByName"]);
+  assert.deepEqual(codes({ ...completeBooking, hasApprovalDocument: false }), ["approvalDocument"]);
+  assert.deepEqual(codes({ ...completeBooking, paymentSource: "THIRD_PARTY" }), []);
+  assert.deepEqual(codes({ ...completeBooking, paymentSource: null }), ["paymentSource"]);
 });
 
 test("evaluateFinalization blocks reversed stay dates and warns on same-day and unsupported currency", () => {

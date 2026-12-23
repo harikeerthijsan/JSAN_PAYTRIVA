@@ -79,6 +79,18 @@ enum TravelBillingStatus {
   BILLED
 }
 
+// Whether a booking is an internal cost or billed externally (to a client).
+enum TravelBillType {
+  INTERNAL
+  EXTERNAL
+}
+
+// How the booking was paid: by Pleo card or through a third party.
+enum TravelPaymentSource {
+  PLEO
+  THIRD_PARTY
+}
+
 enum TravelApprovalKind {
   INTERNAL
   CLIENT
@@ -127,6 +139,8 @@ enum TravelImportRowDisposition {
 }
 
 model User {
+  expenseClaimUpdates ExpenseClaim[] @relation("ExpenseClaimUpdater")
+  recurringPayments RecurringPayment[]
   id                String                  @id @default(cuid())
   fullName          String
   email             String                  @unique
@@ -181,6 +195,7 @@ model User {
 }
 
 model PaymentRequest {
+  recurringSchedule  RecurringPayment?
   id                 String                  @id @default(cuid())
   transactionId      String                  @unique
   requestorId        String
@@ -515,6 +530,7 @@ model PaymentCorrection {
 }
 
 model TravelBooking {
+  expenseClaim      ExpenseClaim?
   id                String              @id @default(cuid())
   // Idempotency key supplied by the client on create. Unique per creator so a retried create
   // returns the same draft instead of duplicating it. Not globally unique.
@@ -541,6 +557,11 @@ model TravelBooking {
   amount            Decimal?            @db.Decimal(20, 6)
   currencyCode      String?
   remarks           String?
+  // Internal vs external bill, and the name of the person who approved the booking. The approval
+  // PDF itself is a TravelDocument of kind INTERNAL_APPROVAL or CLIENT_APPROVAL.
+  billType          TravelBillType?
+  approvedByName    String?
+  paymentSource     TravelPaymentSource?
   createdById       String
   updatedById       String?
   // Finalization and cancellation metadata. A cancellation never initiates a refund, creates a
@@ -995,4 +1016,86 @@ model LoginThrottle {
   windowStarted DateTime  @default(now())
   blockedUntil  DateTime?
   updatedAt     DateTime  @updatedAt
+}
+
+/// Lease used so that only one app instance runs a background job cycle at a time.
+model JobLease {
+  name        String   @id
+  holder      String
+  lockedUntil DateTime
+  lastRunAt   DateTime?
+  updatedAt   DateTime @updatedAt
+}
+
+enum RecurringFrequency {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+/// Repeats a submitted payment request: on each run a pre-filled draft is created for the owner,
+/// who attaches the new invoice and submits it through the normal approval workflow.
+model RecurringPayment {
+  id              String             @id @default(cuid())
+  ownerId         String
+  owner           User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sourceRequestId String             @unique
+  sourceRequest   PaymentRequest     @relation(fields: [sourceRequestId], references: [id], onDelete: Cascade)
+  frequency       RecurringFrequency
+  dayOfMonth      Int
+  nextRunAt       DateTime
+  isActive        Boolean            @default(true)
+  lastRunAt       DateTime?
+  lastRequestId   String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([isActive, nextRunAt])
+  @@index([ownerId])
+}
+
+enum ExpenseClaimStatus {
+  SUBMITTED
+  IN_PROGRESS
+  ON_HOLD
+  REJECTED
+  APPROVED
+}
+
+/// The Expense Team's claim to the client for a finalized external travel booking: the expense
+/// number they assign, the client's decision, and the amount the client approved.
+model ExpenseClaim {
+  id               String              @id @default(cuid())
+  bookingId        String              @unique
+  booking          TravelBooking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  expenseNumber    String              @unique
+  status           ExpenseClaimStatus  @default(SUBMITTED)
+  approvedAmount   Decimal?            @db.Decimal(20, 6)
+  approvedCurrency String?
+  comment          String?
+  updatedById      String?
+  updatedBy        User?               @relation("ExpenseClaimUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  events           ExpenseClaimEvent[]
+
+  @@index([status, updatedAt])
+}
+
+/// Append-only history of every change to an expense claim.
+model ExpenseClaimEvent {
+  id               String              @id @default(cuid())
+  claimId          String
+  claim            ExpenseClaim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  actorId          String?
+  actorName        String
+  fromStatus       ExpenseClaimStatus?
+  toStatus         ExpenseClaimStatus
+  expenseNumber    String
+  approvedAmount   Decimal?            @db.Decimal(20, 6)
+  approvedCurrency String?
+  comment          String?
+  createdAt        DateTime            @default(now())
+
+  @@index([claimId, createdAt])
 }

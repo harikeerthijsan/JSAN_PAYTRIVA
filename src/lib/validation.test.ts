@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { changePasswordSchema, inviteSchema, passwordMeetsPolicy, profileSchema } from "./validation";
+import { adminResetPasswordSchema, changePasswordSchema, inviteSchema, passwordMeetsPolicy, profileSchema } from "./validation";
 
 const originalDomain = process.env.ALLOWED_EMAIL_DOMAIN;
 
@@ -57,4 +57,10 @@ test("change password requires the current password and a policy-compliant new p
   assert.equal(changePasswordSchema.safeParse({ currentPassword: "", newPassword: "New-Password-22" }).success, false);
   assert.equal(changePasswordSchema.safeParse({ currentPassword: "Old-Password-1", newPassword: "weakpassword" }).success, false);
   assert.equal(changePasswordSchema.safeParse({ currentPassword: "Old-Password-1", newPassword: "Aa1!" + "x".repeat(70) }).success, false);
+});
+test("admin password reset requires a policy-compliant temporary password", () => {
+  assert.equal(adminResetPasswordSchema.safeParse({ password: "Temp-Password-42" }).success, true);
+  assert.equal(adminResetPasswordSchema.safeParse({ password: "short1!A" }).success, false);
+  assert.equal(adminResetPasswordSchema.safeParse({ password: "no-uppercase-123" }).success, false);
+  assert.equal(adminResetPasswordSchema.safeParse({}).success, false);
 });

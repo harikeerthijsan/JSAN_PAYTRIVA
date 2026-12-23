@@ -49,7 +49,7 @@ async function api(path: string, cookie: string, init?: RequestInit) {
 
 const PDF = () => new Blob(["%PDF-1.7\ntravel evidence"], { type: "application/pdf" });
 
-test("single-project hotel can be saved, reopened, and finalized without an upload", async () => {
+test("single-project hotel can be saved, reopened, and finalized with only the approval PDF", async () => {
   const owner = await createUser(["travel:access", "travel:draft"]);
   const travelers = [await createUser([]), await createUser([])];
   const project = await db.paymentProject.create({ data: { name: `Quick entry ${suffix}`, code: `TQ-${suffix}` } });
@@ -64,7 +64,7 @@ test("single-project hotel can be saved, reopened, and finalized without an uplo
     body: JSON.stringify({
       expectedVersion: draft.version, bookingType: "Hotel", supplierName: "QA Hotel",
       bookingDate: "2026-11-25", checkInDate: "2026-12-01", checkOutDate: "2026-12-03", roomCount: 1,
-      amount: "100.01", currencyCode: "USD",
+      amount: "100.01", currencyCode: "USD", billType: "EXTERNAL", approvedByName: "Client Sponsor", paymentSource: "THIRD_PARTY",
       expenses: travelers.map(({ user }, index) => ({
         id: randomUUID(), travelerUserId: user.id, projectId: project.id, expenseType: "Accommodation",
         currencyCode: "USD", amountLocal: index ? "50" : "50.01", amountUsd: index ? "50" : "50.01",
@@ -72,8 +72,15 @@ test("single-project hotel can be saved, reopened, and finalized without an uplo
     }),
   });
   assert.equal(saved.status, 200, await saved.clone().text());
+  const approval = new FormData();
+  approval.set("kind", "CLIENT_APPROVAL");
+  approval.set("file", PDF(), "approval.pdf");
+  assert.equal((await api(`/api/travel/bookings/${draft.id}/documents`, owner.cookie, { method: "POST", body: approval })).status, 201);
   const reopened = await api(`/api/travel/bookings/${draft.id}`, owner.cookie).then((response) => response.json());
   assert.equal(reopened.singleProjectEntry, true);
+  assert.equal(reopened.billType, "EXTERNAL");
+  assert.equal(reopened.approvedByName, "Client Sponsor");
+  assert.equal(reopened.paymentSource, "THIRD_PARTY");
   assert.equal(reopened.nights, 2);
   assert.deepEqual(reopened.validation.blockers, []);
   const finalized = await api(`/api/travel/bookings/${draft.id}/finalize`, owner.cookie, {
@@ -105,6 +112,7 @@ test("travel workflow: finalize, evidence, duplicates, copy, cancel, and scoped 
       expectedVersion: created.version,
       bookingType: "Hotels", supplierName: "Booking.com", supplierReference: `BR-${suffix}`,
       bookingDate: "2026-08-01", checkInDate: "2026-08-01", checkOutDate: "2026-08-03",
+      billType: "INTERNAL", approvedByName: "Travel Approver", paymentSource: "PLEO",
       expenses: [{ id: rowId, projectId: project.id, expenseType: "Hotels", currencyCode: "EUR", amountLocal: "200", amountUsd: "220", remarks: "" }],
     }),
   }).then((r) => r.json());
@@ -112,7 +120,7 @@ test("travel workflow: finalize, evidence, duplicates, copy, cancel, and scoped 
   assert.equal(completed.nights, 2);
 
   const ready = await api(`/api/travel/bookings/${created.id}`, drafter.cookie).then((r) => r.json());
-  assert.deepEqual(ready.validation.blockers, []);
+  assert.deepEqual(ready.validation.blockers.map(({ code }: { code: string }) => code), ["approvalDocument"]);
 
   // 5. Evidence upload authorization.
   const buildUpload = () => { const f = new FormData(); f.set("kind", "INVOICE"); f.set("file", PDF(), "invoice.pdf"); return f; };
@@ -122,6 +130,13 @@ test("travel workflow: finalize, evidence, duplicates, copy, cancel, and scoped 
   assert.equal(uploaded.status, 201);
   const document = await uploaded.json();
   assert.equal(document.storageKey, undefined); // storage keys never exposed
+  const approvalUpload = new FormData();
+  approvalUpload.set("kind", "INTERNAL_APPROVAL");
+  approvalUpload.set("file", PDF(), "approval.pdf");
+  approvalUpload.set("expenseId", rowId);
+  assert.equal((await api(`/api/travel/bookings/${created.id}/documents`, drafter.cookie, { method: "POST", body: approvalUpload })).status, 400);
+  approvalUpload.delete("expenseId");
+  assert.equal((await api(`/api/travel/bookings/${created.id}/documents`, drafter.cookie, { method: "POST", body: approvalUpload })).status, 201);
 
   // 1. Finalize succeeds once requirements are met.
   const finalizeResponse = await api(`/api/travel/bookings/${created.id}/finalize`, drafter.cookie, { method: "POST", body: JSON.stringify({ expectedVersion: completed.version }) });
@@ -148,13 +163,13 @@ test("travel workflow: finalize, evidence, duplicates, copy, cancel, and scoped 
   assert.equal((await api(`/api/travel/bookings/${created.id}/duplicates`, other.cookie)).status, 404);
 
   const secondDraft = await api(`/api/travel/bookings/${second.id}`, drafter.cookie).then((r) => r.json());
-  const withoutEvidence = await api(`/api/travel/bookings/${second.id}/finalize`, drafter.cookie, {
+  // Without bill type, approver, and approval PDF the booking cannot be finalized.
+  const withoutApproval = await api(`/api/travel/bookings/${second.id}/finalize`, drafter.cookie, {
     method: "POST", body: JSON.stringify({ expectedVersion: secondDraft.version }),
   });
-  assert.equal(withoutEvidence.status, 200, await withoutEvidence.clone().text());
-  const secondFinalized = await withoutEvidence.json();
-  assert.equal(secondFinalized.status, "FINALIZED");
-  assert.equal(secondFinalized.documents.length, 0);
+  assert.equal(withoutApproval.status, 422, await withoutApproval.clone().text());
+  const blockedCodes = (await withoutApproval.json()).blockers.map(({ code }: { code: string }) => code);
+  for (const code of ["billType", "paymentSource", "approvedByName", "approvalDocument"]) assert.ok(blockedCodes.includes(code), code);
 
   // 4. Copy creates an independent draft with controlled fields cleared.
   const copied = await api(`/api/travel/bookings/${created.id}/copy`, drafter.cookie, { method: "POST", body: "{}" }).then((r) => r.json());
@@ -165,6 +180,9 @@ test("travel workflow: finalize, evidence, duplicates, copy, cancel, and scoped 
   assert.equal(copied.bookingDate, null);
   assert.equal(copied.supplierName, "Booking.com"); // reusable field retained
   assert.equal(copied.documents.length, 0); // documents not copied
+  assert.equal(copied.billType, "INTERNAL"); // bill type retained
+  assert.equal(copied.approvedByName, null); // approval must be given again
+  assert.equal(copied.paymentSource, "PLEO"); // payment source retained
   assert.equal(copied.expenses.length, 1);
   assert.equal(copied.expenses[0].projectId, project.id); // project selection retained
   assert.equal(copied.expenses[0].amountLocal, null); // amounts cleared for reconfirmation
@@ -176,7 +194,7 @@ test("travel workflow: finalize, evidence, duplicates, copy, cancel, and scoped 
   const canceled = await cancelResponse.json();
   assert.equal(canceled.status, "CANCELLED");
   assert.equal(canceled.cancelReason, "Supplier closed the reservation.");
-  assert.equal(canceled.documents.length, 1); // evidence retained
+  assert.equal(canceled.documents.length, 2); // evidence (invoice + approval) retained
   const auditRow = await db.auditLog.findFirst({ where: { action: "TRAVEL_BOOKING_CANCELLED", entityId: created.id } });
   assert.ok(auditRow && auditRow.actorId === drafter.user.id);
 

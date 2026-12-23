@@ -3,7 +3,7 @@ import { DocumentKind, PaymentStatus, Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { jsonError, requireUser } from "@/lib/api";
 import { canReadPayment, dateFromInput, errorResponse, paymentStatusLabel } from "@/lib/payment-requests";
-import { calculatePaymentValues, duplicateInvoiceKey } from "@/lib/payment-calculations";
+import { calculatePaymentValues, duplicateInvoiceKey, duplicateInvoiceKeys } from "@/lib/payment-calculations";
 import { paymentDraftSchema, validateDraftFields, validateSubmission } from "@/lib/payment-validation";
 import { activeMasterExists } from "@/lib/payment-requests";
 import { redactPaymentAccount } from "@/lib/payment-corrections";
@@ -210,8 +210,10 @@ export async function PATCH(request: Request, context: RouteContext) {
         ? duplicateInvoiceKey(input.vendorName!, input.invoiceNumber!, input.invoiceAmount!)
         : null;
       if (key) {
-        const duplicate = await tx.paymentRequest.findUnique({ where: { duplicateKey: key } });
-        if (duplicate && duplicate.id !== id) {
+        const duplicate = await tx.paymentRequest.findFirst({
+          where: { id: { not: id }, duplicateKey: { in: duplicateInvoiceKeys(input.vendorName!, input.invoiceNumber!, input.invoiceAmount!) } },
+        });
+        if (duplicate) {
           const canReference = duplicate.requestorId === auth.user.id || auth.user.permissions.includes("payments:read_all");
           return NextResponse.json({
             error: "This vendor, invoice number, and invoice amount match an existing payment request.",

@@ -49,7 +49,10 @@ export async function POST(request: Request, context: RouteContext) {
           toCity: source.toCity,
           currencyCode: source.currencyCode,
           remarks: source.remarks,
-          // Cleared for reconfirmation: references/PNR, dates, amount, and all finalize/cancel state.
+          billType: source.billType,
+          paymentSource: source.paymentSource,
+          // Cleared for reconfirmation: references/PNR, dates, amount, approver, and all finalize/cancel state.
+          approvedByName: null,
           supplierReference: null,
           pnr: null,
           bookingDate: null,

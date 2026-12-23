@@ -12,6 +12,9 @@ const defaultTemplateKeys: Record<NotificationCategory, typeof notificationTempl
   approval_decision: "approval_confirmation",
   payment: "payment_confirmation",
   ap_updates: "ap_update",
+  account_security: "security_alert",
+  change_alerts: "change_alert",
+  recurring_payments: "request_submitted",
 };
 type QueueNotificationInput = {
   userId: string;

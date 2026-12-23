@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calculatePaymentValues, duplicateInvoiceKey, formatAmount } from "@/lib/payment-calculations";
+import { calculatePaymentValues, duplicateInvoiceKey, duplicateInvoiceKeys, formatAmount, normalizeInvoiceNumber, normalizeVendorName } from "@/lib/payment-calculations";
 import { validateFileType } from "@/lib/payment-file-validation";
 import { paymentDraftSchema, validateDraftFields, validateSubmission } from "@/lib/payment-validation";
 import { addDecimalValues, formatDecimal, multiplyToFixed } from "@/lib/payment-decimal";
@@ -29,6 +29,20 @@ test("duplicate key normalizes whitespace, case, and decimal precision", () => {
     duplicateInvoiceKey("acme ltd", "INV-123", "100.500000"),
   );
   assert.notEqual(duplicateInvoiceKey("Acme Ltd", "INV-123", "100.50"), duplicateInvoiceKey("Acme Ltd", "INV-123", "100.51"));
+});
+
+test("duplicate key treats vendor spelling and invoice formatting variants as the same invoice", () => {
+  const key = duplicateInvoiceKey("Acme Ltd", "INV-0012", "250");
+  assert.equal(duplicateInvoiceKey("ACME Limited.", "inv 12", "250.00"), key);
+  assert.equal(duplicateInvoiceKey("Acme", "#INV/012", "250"), key);
+  assert.equal(duplicateInvoiceKey("Acmé, Inc.", "INV-12", "250"), key);
+  assert.notEqual(duplicateInvoiceKey("Acme Tools Ltd", "INV-12", "250"), key);
+  assert.notEqual(duplicateInvoiceKey("Acme Ltd", "INV-120", "250"), key);
+  assert.equal(normalizeVendorName("Smith & Sons Pvt. Ltd."), "smithandsons");
+  assert.equal(normalizeVendorName("Ltd"), "ltd");
+  assert.equal(normalizeInvoiceNumber("2026-0004"), "20264");
+  assert.equal(normalizeInvoiceNumber("A-100"), "a100");
+  assert.deepEqual(duplicateInvoiceKeys("Acme Ltd", "INV-1", "5").length, 2);
 });
 
 test("invoice uploads require both an allowed extension, MIME type, and matching signature", () => {

@@ -3,7 +3,9 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { jsonError, requirePermission, requireUser } from "@/lib/api";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { sendChangeAlert, usersWithPermission, usersWithRole } from "@/lib/change-alerts";
 import { ensureLatestFrankfurterRates } from "@/lib/exchange-rates";
+import { cachedMasterData, invalidateMasterData } from "@/lib/master-data-cache";
 
 import { SUPPORTED_CURRENCIES, SUPPORTED_CURRENCY_CODES } from "@/lib/supported-currencies";
 
@@ -45,15 +47,20 @@ export async function GET() {
   }
   const canManage = auth.user.permissions.includes("payments:manage_masters");
   await ensureLatestFrankfurterRates();
+  const scope = canManage ? "all" : "active";
+  const now = new Date();
+  // Forms use saved rates only as a fallback to the live rate lookup, so recent history is enough.
+  const rateWindowStart = new Date(now.getTime() - 400 * 24 * 60 * 60_000);
   const [entities, currencies, costCenters, projects, rates, financialRules] = await Promise.all([
-    db.paymentEntity.findMany({ where: canManage ? {} : { isActive: true }, orderBy: { name: "asc" } }),
+    cachedMasterData(`entities:${scope}`, () => db.paymentEntity.findMany({ where: canManage ? {} : { isActive: true }, orderBy: { name: "asc" } })),
     Promise.resolve(SUPPORTED_CURRENCIES),
-    db.costCenter.findMany({ where: canManage ? {} : { isActive: true }, orderBy: { name: "asc" } }),
-    db.paymentProject.findMany({ where: canManage ? {} : { isActive: true }, orderBy: { name: "asc" } }),
+    cachedMasterData(`costCenters:${scope}`, () => db.costCenter.findMany({ where: canManage ? {} : { isActive: true }, orderBy: { name: "asc" } })),
+    cachedMasterData(`projects:${scope}`, () => db.paymentProject.findMany({ where: canManage ? {} : { isActive: true }, orderBy: { name: "asc" } })),
     db.currencyExchangeRate.findMany({
-      where: { currencyCode: { in: [...SUPPORTED_CURRENCY_CODES] }, effectiveAt: { lte: new Date() } },
+      where: { currencyCode: { in: [...SUPPORTED_CURRENCY_CODES] }, effectiveAt: { lte: now, gte: rateWindowStart } },
       orderBy: [{ currencyCode: "asc" }, { effectiveAt: "desc" }, { fetchedAt: "desc" }],
       include: { currency: { select: { decimalPlaces: true, symbol: true } } },
+      take: 1500,
     }),
     canManage
       ? db.paymentFinancialRule.findMany({ include: { currency: { select: { code: true, symbol: true } } }, orderBy: [{ ruleKind: "asc" }, { name: "asc" }] })
@@ -106,6 +113,13 @@ export async function POST(request: Request) {
         });
         return created;
       });
+      // A manual rate overrides the automatic Frankfurter rate for that day, so AP is told.
+      await sendChangeAlert({
+        recipients: [...await usersWithRole("ACCOUNTS_PAYABLE"), ...await usersWithPermission("payments:manage_masters")],
+        actorId: access.user.id, category: "change_alerts", event: "exchange-rate-entered", href: "/payment-masters",
+        title: "Exchange rate entered manually",
+        message: `${access.user.fullName} entered 1 ${saved.currencyCode} = ${saved.usdPerUnit.toString()} USD, effective ${saved.effectiveAt.toISOString().slice(0, 10)} (source: ${saved.source}). It is used instead of the automatic rate for that date.`,
+      });
       return NextResponse.json(saved, { status: 201 });
     } catch (error) {
       if ((error as { code?: string }).code === "P2002") return jsonError("An exchange rate already exists for that source, currency, and effective date.", 409);
@@ -126,7 +140,8 @@ export async function POST(request: Request) {
         });
         return created;
       });
-      return NextResponse.json(result, { status: 201 });
+    invalidateMasterData();
+    return NextResponse.json(result, { status: 201 });
     } else if (parsed.data.type === "costCenter") {
       const costCenter = parsed.data;
       const result = await db.$transaction(async (tx) => {
@@ -138,7 +153,8 @@ export async function POST(request: Request) {
         });
         return created;
       });
-      return NextResponse.json(result, { status: 201 });
+    invalidateMasterData();
+    return NextResponse.json(result, { status: 201 });
     } else if (parsed.data.type === "project") {
       const project = parsed.data;
       const result = await db.$transaction(async (tx) => {
@@ -150,7 +166,8 @@ export async function POST(request: Request) {
         });
         return created;
       });
-      return NextResponse.json(result, { status: 201 });
+    invalidateMasterData();
+    return NextResponse.json(result, { status: 201 });
     } else {
       const rule = parsed.data;
       if (rule.calculation === "FIXED_AMOUNT") {
@@ -181,7 +198,8 @@ export async function POST(request: Request) {
         });
         return created;
       });
-      return NextResponse.json(result, { status: 201 });
+    invalidateMasterData();
+    return NextResponse.json(result, { status: 201 });
     }
   } catch (error) {
     const candidate = error as { code?: string };
@@ -247,7 +265,8 @@ export async function PATCH(request: Request) {
         });
       }
     });
-    return NextResponse.json({ ok: true });
+  invalidateMasterData();
+  return NextResponse.json({ ok: true });
   } catch (error) {
     const candidate = error as { code?: string };
     if (candidate?.code === "P2025") return jsonError("Master value not found.", 404);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api";
 import { auditContext, recordAuditSafe } from "@/lib/audit";
+import { sendChangeAlert, usersWithPermission } from "@/lib/change-alerts";
 import { db } from "@/lib/db";
 import { z } from "zod";
 
@@ -24,6 +25,9 @@ export async function PATCH(
     where: { id },
     select: {
       id: true,
+      fullName: true,
+      email: true,
+      isActive: true,
       activatedAt: true,
       permissions: { where: { permission: { key: "platform:admin" } }, select: { userId: true } },
     },
@@ -56,6 +60,23 @@ export async function PATCH(
   });
   if (!updated) return NextResponse.json({ error: "User not found." }, { status: 404 });
   const { ip, userAgent } = auditContext(request);
-  await recordAuditSafe({ actorId: access.user.id, actorName: access.user.fullName, action: parsed.data.isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED", entityType: "USER", entityId: id, newValue: { isActive: parsed.data.isActive }, ip, userAgent });
+  await recordAuditSafe({ actorId: access.user.id, actorName: access.user.fullName, action: parsed.data.isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED", entityType: "USER", entityId: id, previousValue: { isActive: target.isActive }, newValue: { isActive: parsed.data.isActive }, ip, userAgent });
+  if (target.isActive !== parsed.data.isActive) {
+    const verb = parsed.data.isActive ? "activated" : "deactivated";
+    if (parsed.data.isActive) {
+      await sendChangeAlert({
+        recipients: [id], actorId: access.user.id, category: "account_security", event: "account-activated",
+        title: "Your account was activated",
+        message: `${access.user.fullName} activated your PAYTRIVA account. You can sign in again.`,
+        href: "/dashboard",
+      });
+    }
+    await sendChangeAlert({
+      recipients: await usersWithPermission("users:activate"), actorId: access.user.id, category: "account_security", event: `account-${verb}-admins`,
+      title: `Employee account ${verb}`,
+      message: `${access.user.fullName} ${verb} the account of ${target.fullName} (${target.email}).`,
+      href: "/users",
+    });
+  }
   return NextResponse.json({ success: true });
 }
