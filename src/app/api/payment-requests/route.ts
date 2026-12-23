@@ -13,6 +13,7 @@ import { duplicateInvoiceKey, duplicateInvoiceKeys, calculatePaymentValues } fro
 import { paymentDraftSchema, validateDraftFields, validateSubmission } from "@/lib/payment-validation";
 import { auditContext, recordAudit } from "@/lib/audit";
 import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
+import { paymentRequestFilters } from "@/lib/payment-request-filters";
 
 const pageSizeLimit = 50;
 
@@ -26,52 +27,14 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
   const pageSize = Math.min(pageSizeLimit, Math.max(1, Number.parseInt(url.searchParams.get("pageSize") ?? "20", 10) || 20));
-  const sortMap = {
-    createdAt: "createdAt",
-    submittedAt: "submittedAt",
-    dueDate: "dueDate",
-    vendorName: "vendorName",
-    transactionId: "transactionId",
-    status: "status",
-  } as const;
-  const requestedSort = url.searchParams.get("sort") as keyof typeof sortMap | null;
-  const sort = sortMap[requestedSort ?? "createdAt"] ?? "createdAt";
-  const direction = url.searchParams.get("direction") === "asc" ? "asc" : "desc";
-  const search = url.searchParams.get("search")?.trim().slice(0, 100);
-  const statusValue = url.searchParams.get("status");
-  const statuses = Object.values(PaymentStatus);
-  const status = statuses.includes(statusValue as PaymentStatus) ? (statusValue as PaymentStatus) : undefined;
-  const dateFrom = url.searchParams.get("dateFrom");
-  const dateTo = url.searchParams.get("dateTo");
-  const validDate = (value: string | null) => !value || /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(new Date(`${value}T00:00:00.000Z`).getTime()) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
-  if (!validDate(dateFrom) || !validDate(dateTo)) return jsonError("Date filters must be valid calendar dates.", 400);
-  const where: Prisma.PaymentRequestWhereInput = {
-    ...(readAll
-      ? { AND: [{ status: { not: PaymentStatus.DRAFT } }, ...(status ? [{ status }] : [])] }
-      : { requestorId: authenticated.user.id, ...(status ? { status } : {}) }),
-    ...(url.searchParams.get("projectId") ? { projectId: url.searchParams.get("projectId")! } : {}),
-    ...(url.searchParams.get("vendor") ? { vendorName: { contains: url.searchParams.get("vendor")!.slice(0, 100), mode: "insensitive" } } : {}),
-    ...(dateFrom || dateTo ? {
-      createdAt: {
-        ...(dateFrom ? { gte: new Date(`${dateFrom}T00:00:00.000Z`) } : {}),
-        ...(dateTo ? { lte: new Date(`${dateTo}T23:59:59.999Z`) } : {}),
-      },
-    } : {}),
-    ...(search ? {
-      OR: [
-        { transactionId: { contains: search, mode: "insensitive" } },
-        { vendorName: { contains: search, mode: "insensitive" } },
-        { invoiceNumber: { contains: search, mode: "insensitive" } },
-        { project: { name: { contains: search, mode: "insensitive" } } },
-        { requestor: { fullName: { contains: search, mode: "insensitive" } } },
-      ],
-    } : {}),
-  };
+  const filtered = paymentRequestFilters(url, { id: authenticated.user.id, readAll });
+  if ("error" in filtered) return jsonError(filtered.error, 400);
+  const { where } = filtered;
   const [total, requests, groupedStatuses] = await Promise.all([
     db.paymentRequest.count({ where }),
     db.paymentRequest.findMany({
       where,
-      orderBy: { [sort]: direction },
+      orderBy: filtered.orderBy,
       skip: (page - 1) * pageSize,
       take: pageSize,
       include: {

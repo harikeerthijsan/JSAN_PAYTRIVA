@@ -3474,3 +3474,4 @@ body {
 .claim-comment { white-space: pre-wrap; color: #33464b; }
 .claim-card .claim-facts { margin-bottom: 10px; }
 .claim-card .claim-history { margin-top: 12px; }
+.payment-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

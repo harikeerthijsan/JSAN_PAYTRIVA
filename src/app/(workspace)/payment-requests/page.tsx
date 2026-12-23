@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { PaymentRequestList } from "@/components/payment-request-list";
+import { canExportPaymentRequests } from "@/lib/payment-request-filters";
 
 export default async function PaymentRequestsPage({
   searchParams,
@@ -11,5 +12,5 @@ export default async function PaymentRequestsPage({
   if (!user || (!user.permissions.includes("payments:read_own") && !user.permissions.includes("payments:read_all"))) redirect("/dashboard");
   const params = await searchParams;
   const initialSearch = typeof params?.search === "string" ? params.search.slice(0, 100) : "";
-  return <PaymentRequestList initialSearch={initialSearch} canCreate={user.permissions.includes("payments:create")} canReadAll={user.permissions.includes("payments:read_all")} />;
+  return <PaymentRequestList initialSearch={initialSearch} canCreate={user.permissions.includes("payments:create")} canReadAll={user.permissions.includes("payments:read_all")} canExport={canExportPaymentRequests(user.permissions)} />;
 }

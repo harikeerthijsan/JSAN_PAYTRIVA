@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDownUp, ArrowRight, Plus, Search } from "lucide-react";
+import { ArrowDownUp, ArrowRight, Download, Plus, Search } from "lucide-react";
 
 type Item = {
   id: string;
@@ -22,7 +22,7 @@ type Item = {
 
 type Options = { projects: { id: string; name: string }[] };
 
-export function PaymentRequestList({ canCreate, canReadAll, initialSearch = "" }: { canCreate: boolean; canReadAll: boolean; initialSearch?: string }) {
+export function PaymentRequestList({ canCreate, canReadAll, canExport = false, initialSearch = "" }: { canCreate: boolean; canReadAll: boolean; canExport?: boolean; initialSearch?: string }) {
   const [items, setItems] = useState<Item[]>([]);
   const [options, setOptions] = useState<Options>({ projects: [] });
   const [search, setSearch] = useState(initialSearch);
@@ -67,6 +67,15 @@ export function PaymentRequestList({ canCreate, canReadAll, initialSearch = "" }
       setLoading(false);
     }
   }, [page, search, status, projectId, vendor, dateFrom, dateTo, sort, direction]);
+  // The download uses exactly the filters and sort currently applied on screen.
+  const exportParams = new URLSearchParams({ sort, direction });
+  if (search) exportParams.set("search", search);
+  if (status) exportParams.set("status", status);
+  if (projectId) exportParams.set("projectId", projectId);
+  if (vendor) exportParams.set("vendor", vendor);
+  if (dateFrom) exportParams.set("dateFrom", dateFrom);
+  if (dateTo) exportParams.set("dateTo", dateTo);
+
   function displayAmount(value: string | null, currency: string | null, decimals = 2) {
     if (!value) return "—";
     const [whole, fraction = ""] = value.split(".");
@@ -82,7 +91,10 @@ export function PaymentRequestList({ canCreate, canReadAll, initialSearch = "" }
     <div className="payment-page">
       <div className="page-heading payment-heading">
         <div><span className="eyebrow">{canReadAll ? "PAYABLES" : "YOUR FINANCE"}</span><h1>Payment requests</h1><p>Create requests, manage drafts, and track submitted invoices.</p></div>
-        {canCreate && <Link className="button button-primary" href="/payment-requests/new"><Plus size={16} /> New request</Link>}
+        <div className="payment-heading-actions">
+          {canExport && <a className="button button-secondary" href={`/api/payment-requests/export?${exportParams.toString()}`} download><Download size={16} /> Download Excel</a>}
+          {canCreate && <Link className="button button-primary" href="/payment-requests/new"><Plus size={16} /> New request</Link>}
+        </div>
       </div>
       <section className="payment-filters panel">
         <label className="payment-search"><Search size={16} /><input placeholder="Search ID, vendor, invoice or project" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label>
