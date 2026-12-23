@@ -8,6 +8,8 @@ export type ReportTable = {
   columns: ReportColumn[];
   rows: Array<Record<string, ReportCellValue>>;
   meta: { generatedAt: string; filters: string[] };
+  /** Excel only: start directly with the column headings, without the title and filter lines. */
+  headingsOnly?: boolean;
 };
 
 export type ExportFormat = "csv" | "xlsx" | "pdf";
@@ -35,10 +37,12 @@ export function toCsv(table: ReportTable): string {
 
 export function toXlsx(table: ReportTable): Buffer {
   const aoa: (string | number)[][] = [];
-  aoa.push([table.title]);
-  aoa.push([`Generated ${table.meta.generatedAt}`]);
-  for (const filter of table.meta.filters) aoa.push([filter]);
-  aoa.push([]);
+  if (!table.headingsOnly) {
+    aoa.push([table.title]);
+    aoa.push([`Generated ${table.meta.generatedAt}`]);
+    for (const filter of table.meta.filters) aoa.push([filter]);
+    aoa.push([]);
+  }
   aoa.push(table.columns.map((column) => column.label));
   for (const row of table.rows) {
     aoa.push(table.columns.map((column) => {

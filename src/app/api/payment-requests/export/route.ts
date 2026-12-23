@@ -24,7 +24,6 @@ const COLUMNS = [
   { key: "invoiceDate", label: "Invoice date" },
   { key: "serviceStartDate", label: "Service period start" },
   { key: "serviceEndDate", label: "Service period end" },
-  { key: "servicePeriod", label: "Service period" },
   { key: "currencyCode", label: "Currency" },
   { key: "invoiceAmount", label: "Invoice amount" },
   { key: "taxAmount", label: "Tax amount" },
@@ -79,8 +78,6 @@ export async function GET(request: Request) {
 
   const named = (item: { name: string; code: string | null } | null) => (item ? (item.code ? `${item.name} (${item.code})` : item.name) : null);
   const tableRows: Array<Record<string, ReportCellValue>> = rows.map((item) => {
-    const start = day(item.serviceStartDate);
-    const end = day(item.serviceEndDate);
     const paid = item.paymentConfirmation;
     return {
       transactionId: item.transactionId,
@@ -93,9 +90,8 @@ export async function GET(request: Request) {
       billFrom: item.billFrom,
       invoiceNumber: item.invoiceNumber,
       invoiceDate: day(item.invoiceDate),
-      serviceStartDate: start,
-      serviceEndDate: end,
-      servicePeriod: start && end ? `${start} to ${end}` : start ?? end,
+      serviceStartDate: day(item.serviceStartDate),
+      serviceEndDate: day(item.serviceEndDate),
       currencyCode: item.currencyCode,
       invoiceAmount: num(item.invoiceAmount),
       taxAmount: num(item.taxAmount),
@@ -127,6 +123,7 @@ export async function GET(request: Request) {
     title: "PAYTRIVA · Payment requests",
     columns: COLUMNS,
     rows: tableRows,
+    headingsOnly: true,
     meta: {
       generatedAt: now.toISOString(),
       filters: [
