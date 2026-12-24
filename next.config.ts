@@ -37,6 +37,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  experimental: {
+    // The build cache (on by default since Next 16.3) reused stale CSS after globals.css changed,
+    // locally and on Railway, which restores .next/cache between builds. Always build fresh.
+    turbopackFileSystemCacheForBuild: false,
+  },
   turbopack: {
     rules: {
       "*.css": {
