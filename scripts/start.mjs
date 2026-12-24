@@ -4,7 +4,8 @@
 // because the service has a volume). `next start` exits with code 143 on SIGTERM, and through
 // `npm start` with `&&` the shell itself is killed by the signal, so Railway reported each normal
 // replacement as a crash and sent a "Deploy Crashed" email. This wrapper forwards the signal to the
-// server and exits with code 0 when the stop was requested.
+// server and exits with code 0 when the stop was requested. The npm script starts it with `exec`
+// so the shell npm uses is replaced by this process instead of being killed by the signal itself.
 import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 
