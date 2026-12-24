@@ -184,6 +184,7 @@ test("travel reminders: dedup across runs, skip resolved items and recipients wh
   const losing = await createUser(["travel:access", "travel:draft"]);
 
   // Owner: a booking with a legacy pending approval, missing invoice, and an outstanding refund.
+  // Only the missing invoice reminds: billing and refund reminders were removed with the Finance panel.
   const booking = await makeBookingWithExpenses(owner.cookie, 1);
   await db.travelApproval.create({ data: { bookingId: booking.id, kind: "INTERNAL", decision: "PENDING" } });
   const refund = await api(`/api/travel/bookings/${booking.id}/expenses/${booking.expenses[0].id}/refunds`, owner.cookie, { method: "POST", body: JSON.stringify({ expectedAmount: "100", currencyCode: "EUR" }) }).then((r) => r.json());
@@ -192,7 +193,7 @@ test("travel reminders: dedup across runs, skip resolved items and recipients wh
   await generateTravelReminders(day1);
   const countOwner = () => db.notification.count({ where: { userId: owner.user.id, category: "travel_reminders" } });
   const afterFirst = await countOwner();
-  assert.equal(afterFirst, 2);
+  assert.equal(afterFirst, 1);
   // Repeated run on the same day must not duplicate.
   await generateTravelReminders(day1);
   assert.equal(await countOwner(), afterFirst);

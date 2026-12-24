@@ -5,15 +5,11 @@ import { ArrowLeft, Check, Copy, FileText, Loader2, Plus, RefreshCw, Trash2, Tri
 import dynamic from "next/dynamic";
 import { useConfirm } from "@/components/confirm-dialog";
 import { ExpenseClaimCard } from "@/components/expense-claims";
-// Loaded on demand: the finance panel only opens inside a booking, and the import panel is only for Travel Desk users.
-const TravelFinancePanel = dynamic(() => import("@/components/travel-finance-panel").then((module) => module.TravelFinancePanel), {
-  loading: () => <p className="travel-muted">Loading finance details…</p>,
-});
+// Loaded on demand: the import panel is only for Travel Desk users.
 const TravelImportPanel = dynamic(() => import("@/components/travel-import-panel").then((module) => module.TravelImportPanel));
 import { BookingTypeSelect, ExpenseTypeSelect, TravelFieldSuggestions } from "@/components/travel-field-options";
 import { APPROVAL_DOCUMENT_KINDS, TRAVEL_BILL_TYPES, TRAVEL_PAYMENT_SOURCES, approvalDocumentKind, calculateNights, countTravelers, evaluateFinalization, formatTravelAmountUnits, isStayType, isTicketType, splitTravelAmount, travelAmountUnits } from "@/lib/travel-rules";
 
-type FinanceData = { expenses: Array<{ id: string; amountEur: string | null; amountUsd: string | null; fxRate: string | null; fxRateSource: string | null; fxEffectiveDate: string | null; billingStatus: string }>; transactions: Array<{ id: string; source: string; externalId: string | null; amount: string; currencyCode: string; allocatedTotal: string; available: string; allocations: Array<{ id: string; expenseId: string; amount: string; currencyCode: string }>; linkedConfirmation: { amount: string; currencyCode: string; paymentDate: string; paymentAccount: string | null } | null; reconciliationDiscrepancy: { code: string; message: string } | null }>; refunds: Array<{ id: string; expenseId: string; status: string; currencyCode: string; expectedAmount: string | null; receivedTotal: string; receipts: Array<{ id: string; amount: string; receivedDate: string | null }> }>; creditShells: Array<{ id: string; expenseId: string | null; status: string; supplierReference: string | null; amount: string; currencyCode: string; usedTotal: string; remaining: string }>; capDependencies: Array<{ rule: string; message: string }> } | null;
 
 type ListItem = {
   id: string;
@@ -136,7 +132,7 @@ function toBookingState(data: ApiBooking): BookingState {
   };
 }
 
-export function TravelBookings({ canDraft, canFinance, canImport = false, initialStatus = "", initialType = "", initialSearch = "", initialOpenId = "" }: { canDraft: boolean; canFinance: boolean; canImport?: boolean; initialStatus?: string; initialType?: string; initialSearch?: string; initialOpenId?: string }) {
+export function TravelBookings({ canDraft, canImport = false, initialStatus = "", initialType = "", initialSearch = "", initialOpenId = "" }: { canDraft: boolean; canImport?: boolean; initialStatus?: string; initialType?: string; initialSearch?: string; initialOpenId?: string }) {
   const [view, setView] = useState<"list" | "editor">("list");
   const [list, setList] = useState<ListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -223,7 +219,7 @@ export function TravelBookings({ canDraft, canFinance, canImport = false, initia
   }
 
   if (view === "editor" && booking) {
-    return <BookingEditor key={booking.id} initial={booking} canDraft={canDraft} canFinance={canFinance} onBack={backToList} onOpen={openBooking} onAddAnother={createBooking} />;
+    return <BookingEditor key={booking.id} initial={booking} canDraft={canDraft} onBack={backToList} onOpen={openBooking} onAddAnother={createBooking} />;
   }
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -313,7 +309,7 @@ function allocatedExpenses(booking: BookingState): ExpenseRow[] {
   });
 }
 
-function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAnother }: { initial: BookingState; canDraft: boolean; canFinance: boolean; onBack: () => void; onOpen: (id: string) => void; onAddAnother: () => void }) {
+function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { initial: BookingState; canDraft: boolean; onBack: () => void; onOpen: (id: string) => void; onAddAnother: () => void }) {
   const [state, setState] = useState<BookingState>(initial);
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState<SaveStatus>("idle");
@@ -322,7 +318,6 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [reviewed, setReviewed] = useState(false);
-  const [finance, setFinance] = useState<FinanceData>(null);
   const [confirm, confirmDialog] = useConfirm();
   const isDraft = state.status === "DRAFT";
   const readOnly = !isDraft || !canDraft || submitting;
@@ -342,18 +337,6 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
     { ...state, amount: state.amount, currencyCode: currency, hasApprovalDocument: approvalDocuments.length > 0 },
     expenses,
   );
-
-  // Load finance details (separate from the editable form state) so panel refreshes do
-  // not disturb in-progress form edits.
-  const loadExtras = useCallback(async () => {
-    const response = await fetch(`/api/travel/bookings/${initial.id}`);
-    const data = await response.json();
-    if (response.ok) setFinance(data.finance ?? null);
-  }, [initial.id]);
-  useEffect(() => {
-    const timer = setTimeout(() => { void loadExtras(); }, 0);
-    return () => clearTimeout(timer);
-  }, [loadExtras]);
 
   const stateRef = useRef(state);
   const saveRef = useRef<Promise<boolean> | null>(null);
@@ -526,8 +509,6 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
       }
       stateRef.current = toBookingState(data);
       setState(stateRef.current);
-      // Finalizing records the payment and conversions automatically: show them in Finance.
-      if (canFinance) void loadExtras();
       if (addAnother) onAddAnother();
       else if (data.warnings?.length) setActionError(data.warnings.map((finding: RuleFinding) => finding.message).join(" "));
     } catch {
@@ -741,14 +722,6 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
                 <button className="button button-primary travel-danger" type="button" disabled={cancelReason.trim().length < 3} onClick={() => void submitCancel()}>Confirm cancellation</button>
               </div>
             </div>
-          )}
-          {canFinance && (
-            <TravelFinancePanel
-              bookingId={state.id}
-              expenses={state.expenses.map((row) => ({ id: row.id, travelerName: row.travelerName, expenseType: row.expenseType, amountLocal: row.amountLocal, currencyCode: row.currencyCode }))}
-              finance={finance}
-              onChanged={() => void loadExtras()}
-            />
           )}
       </section>
     </div>

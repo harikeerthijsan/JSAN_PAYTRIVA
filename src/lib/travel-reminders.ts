@@ -1,5 +1,5 @@
 import "server-only";
-import { Prisma, TravelBookingStatus, TravelRefundStatus } from "@/generated/prisma/client";
+import { Prisma, TravelBookingStatus } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 
 // Travel reminder generation for the supervised notification worker. These are in-app only:
@@ -66,25 +66,6 @@ export async function generateTravelReminders(now = new Date()): Promise<number>
     (count) => count === 1 ? "Travel booking missing an invoice" : `${count} travel bookings missing an invoice`,
     (count, labels) => `${count === 1 ? "This booking has" : "These bookings have"} no invoice attached: ${labels}.`);
 
-  // Finalized bookings with at least one unbilled traveler expense.
-  const pendingBilling = await db.travelBooking.findMany({
-    where: { status: TravelBookingStatus.FINALIZED, expenses: { some: { billingStatus: "NOT_BILLED" } }, createdBy: accessibleCreator },
-    select: { bookingNumber: true, createdById: true },
-    take: 2000,
-  });
-  queued += await remindEachOwner("billing", pendingBilling.map((booking) => ({ ownerId: booking.createdById, label: label(booking.bookingNumber) })), dayKey,
-    (count) => count === 1 ? "Travel billing pending" : `Travel billing pending on ${count} bookings`,
-    (count, labels) => `Traveler expenses are awaiting billing on ${count === 1 ? "this booking" : "these bookings"}: ${labels}.`);
-
-  // Outstanding (not fully received) refunds on non-cancelled bookings.
-  const outstandingRefunds = await db.travelRefund.findMany({
-    where: { status: { not: TravelRefundStatus.RECEIVED }, booking: { status: { not: TravelBookingStatus.CANCELLED }, createdBy: accessibleCreator } },
-    select: { booking: { select: { bookingNumber: true, createdById: true } } },
-    take: 2000,
-  });
-  queued += await remindEachOwner("refund", outstandingRefunds.map((refund) => ({ ownerId: refund.booking.createdById, label: label(refund.booking.bookingNumber) })), dayKey,
-    (count) => count === 1 ? "Travel refund outstanding" : `${count} travel refunds outstanding`,
-    (count, labels) => `An expected refund has not been fully received on: ${labels}.`);
 
   return queued;
 }

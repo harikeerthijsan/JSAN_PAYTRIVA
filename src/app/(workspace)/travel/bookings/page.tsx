@@ -20,7 +20,6 @@ export default async function TravelBookingsPage({ searchParams }: { searchParam
       <TravelTabs active="bookings" />
       <TravelBookings
         canDraft={user.permissions.includes("travel:draft")}
-        canFinance={user.permissions.includes("travel:finance")}
         canImport={user.permissions.includes("travel:import")}
         initialStatus={typeof params.status === "string" ? params.status : ""}
         initialType={typeof params.type === "string" ? params.type : ""}
