@@ -44,7 +44,6 @@ export const activateSchema = z.object({
 
 export const resetRequestSchema = z.object({ email: emailSchema });
 
-export const resetPasswordSchema = activateSchema;
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(72).refine((password) => Buffer.byteLength(password, "utf8") <= 72),

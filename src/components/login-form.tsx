@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
@@ -83,14 +82,13 @@ export function LoginForm() {
           />
           <span>Remember me</span>
         </label>
-        <Link className="text-link" href="/forgot-password">Forgot password?</Link>
       </div>
       {error && <p className="form-message form-message-error" role="alert">{error}</p>}
       <button className="button button-primary auth-submit" disabled={busy} type="submit">
         {busy ? "Signing in..." : "Sign in"}
         {!busy && <ArrowRight size={17} />}
       </button>
-      <p className="auth-helper">Access is provided by invitation from your JSAN administrator.</p>
+      <p className="auth-helper">Forgot your password? Ask your JSAN administrator to reset it.</p>
     </form>
   );
 }

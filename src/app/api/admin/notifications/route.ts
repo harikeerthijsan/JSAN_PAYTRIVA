@@ -159,7 +159,7 @@ export async function PATCH(request: Request) {
     });
     return previous;
   });
-  // Delivery settings control where password-reset and payment emails go: tell the other admins.
+  // Delivery settings control where notification emails go: tell the other admins.
   const deliveryChanged = !previous || previous.emailEnabled !== data.emailEnabled || previous.smtpHost !== data.smtpHost ||
     previous.smtpPort !== data.smtpPort || previous.smtpUser !== data.smtpUser || previous.smtpFrom !== data.smtpFrom || Boolean(encryptedPassword);
   if (deliveryChanged) {

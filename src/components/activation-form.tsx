@@ -1,20 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { ArrowRight, KeyRound, LockKeyhole } from "lucide-react";
 
-export function ActivationForm({
-  reset = false,
-}: {
-  reset?: boolean;
-}) {
+export function ActivationForm() {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -31,7 +25,7 @@ export function ActivationForm({
     }
     setBusy(true);
     try {
-      const response = await fetch(reset ? "/api/auth/reset-password" : "/api/auth/activate", {
+      const response = await fetch("/api/auth/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password }),
@@ -39,28 +33,13 @@ export function ActivationForm({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to update your password.");
       window.history.replaceState(null, "", window.location.pathname);
-      if (reset) {
-        setDone(true);
-      } else {
-        router.replace("/dashboard");
-        router.refresh();
-      }
+      router.replace("/dashboard");
+      router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to update your password.");
     } finally {
       setBusy(false);
     }
-  }
-
-  if (done) {
-    return (
-      <div className="success-panel">
-        <span className="success-check">✓</span>
-        <strong>Password updated</strong>
-        <p>Your password has been changed. Sign in with your new password to continue.</p>
-        <Link className="button button-primary" href="/">Return to sign in <ArrowRight size={17} /></Link>
-      </div>
-    );
   }
 
   return (
@@ -96,7 +75,7 @@ export function ActivationForm({
       <p className="password-hint">At least 12 characters with uppercase, lowercase, a number, and a symbol; maximum 72 UTF-8 bytes.</p>
       {error && <p className="form-message form-message-error" role="alert">{error}</p>}
       <button className="button button-primary auth-submit" disabled={busy} type="submit">
-        {busy ? "Saving..." : reset ? "Reset password" : "Activate account"}
+        {busy ? "Saving..." : "Activate account"}
         {!busy && <ArrowRight size={17} />}
       </button>
     </form>

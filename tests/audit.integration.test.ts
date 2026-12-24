@@ -4,7 +4,6 @@ import { after, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { PrismaClient, type Role } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { resetTokenFrom } from "./password-reset";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL must be configured for integration tests.");
@@ -135,25 +134,20 @@ test("audit history is paginated and restricted to platform administrators", asy
   userIds.push(createdUser.id);
   assert.equal(createdUser.isActive, true, "a created employee is active immediately");
 
-  const recoveryResponse = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+  const temporaryPassword = "Changed!AuditPassword2026";
+  const resetResponse = await fetch(`${baseUrl}/api/users/${createdUser.id}/password`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: createdEmail }),
-  });
-  const resetToken = await resetTokenFrom(db, recoveryResponse, createdUser.id);
-  const resetResponse = await fetch(`${baseUrl}/api/auth/reset-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: resetToken, password: "Changed!AuditPassword2026" }),
+    headers: { Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ password: temporaryPassword }),
   });
   assert.equal(resetResponse.status, 200);
 
   const lifecycleEntries = await db.auditLog.findMany({
-    where: { entityId: createdUser.id, action: { in: ["USER_CREATED", "PASSWORD_RESET"] } },
+    where: { entityId: createdUser.id, action: { in: ["USER_CREATED", "PASSWORD_RESET_BY_ADMIN"] } },
     select: { action: true, actorId: true, newValue: true },
   });
-  assert.deepEqual(new Set(lifecycleEntries.map(({ action }) => action)), new Set(["USER_CREATED", "PASSWORD_RESET"]));
+  assert.deepEqual(new Set(lifecycleEntries.map(({ action }) => action)), new Set(["USER_CREATED", "PASSWORD_RESET_BY_ADMIN"]));
   assert.equal(lifecycleEntries.find(({ action }) => action === "USER_CREATED")?.actorId, admin.id);
-  assert.equal(lifecycleEntries.find(({ action }) => action === "PASSWORD_RESET")?.actorId, createdUser.id);
-  assert.ok(lifecycleEntries.every(({ newValue }) => !JSON.stringify(newValue).includes(resetToken)));
+  assert.equal(lifecycleEntries.find(({ action }) => action === "PASSWORD_RESET_BY_ADMIN")?.actorId, admin.id);
+  assert.ok(lifecycleEntries.every(({ newValue }) => !JSON.stringify(newValue).includes(temporaryPassword)));
 });

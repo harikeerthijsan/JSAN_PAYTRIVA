@@ -44,7 +44,9 @@ The command prints account emails and readiness without printing passwords. Exis
 
 Administrators create employees directly in **User management → Create employee**: they set the name, work email, role, and an initial password (which must meet the password policy), and the account is active immediately and can sign in. On first sign-in the employee must replace that administrator-set password with their own before using the workspace; employees can change their password at any time from **My profile**. Platform administrators may also grant additional permissions at creation or later via **Manage access**. Every creation and permission change is recorded in the audit log.
 
-Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and an HTTPS `APP_URL` to deliver password-reset links and notification email. SMTP is optional for local development: when unconfigured, a reset link is shown only in the development password-recovery response and notification email is queued rather than sent. These links are never written to logs. Password-reset links expire after `PASSWORD_RESET_EXPIRY_MINUTES` (30 by default), are single-use, and revoke existing sessions when used.
+There is no self-service "forgot password". An employee who forgets their password asks an administrator, who uses **Reset password** in User management to set a temporary password; the employee is signed out everywhere and must choose their own password at the next sign-in.
+
+Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and an HTTPS `APP_URL` to deliver notification email. SMTP is optional: when unconfigured, notification email is queued rather than sent and in-app notifications still work.
 
 ## Roles and authorization
 
@@ -141,8 +143,7 @@ The duplicate guard normalizes vendor (case, accents, punctuation and legal form
 | `POST` | `/api/auth/logout` | Revoke the current database session |
 | `GET` | `/api/auth/session` | Return the current safe session identity |
 | `POST` | `/api/auth/activate` | Activate an invited account and set its password |
-| `POST` | `/api/auth/forgot-password` | Request a password-reset link |
-| `POST` | `/api/auth/reset-password` | Consume a reset link and update the password |
+| `POST` | `/api/users/[id]/password` | Administrator sets a temporary password; requires `users:activate` |
 | `GET` | `/api/users` | Search/filter/paginate employees; requires `users:read` |
 | `POST` | `/api/users` | Create an active employee with a role and password (plus optional admin-granted permissions); requires `users:invite` and `users:assign_role` |
 | `GET`, `PATCH` | `/api/users/me` | Read or update the signed-in employee's own profile |

@@ -5,7 +5,6 @@ import bcrypt from "bcryptjs";
 import { PrismaClient, type Role } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { createOpaqueToken, hashToken } from "../src/lib/security";
-import { resetTokenFrom } from "./password-reset";
 import { assertRedirects } from "./redirects";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -215,26 +214,15 @@ test("auth, invitation lifecycle, and role permissions persist in PostgreSQL", a
   const createdSession = await signIn(newEmail, createPassword);
   assert.equal((await api("/api/auth/session", createdSession.cookie)).status, 200);
 
-  const forgot = await fetch(`${baseUrl}/api/auth/forgot-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: newEmail }),
-  });
-  const resetToken = await resetTokenFrom(db, forgot, created.id);
-  const resetPassword = "Reset!Employee2026";
-  const reset = await fetch(`${baseUrl}/api/auth/reset-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: resetToken, password: resetPassword }),
-  });
-  assert.equal(reset.status, 200);
+  // Self-service recovery was removed (no email): the old endpoints are gone.
+  assert.equal((await fetch(`${baseUrl}/api/auth/forgot-password`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: newEmail }) })).status, 404);
+  // An administrator resets the password instead; the employee is signed out and must choose their own.
+  const temporaryPassword = "Temporary!Employee2026";
+  assert.equal((await api(`/api/users/${created.id}/password`, apSession.cookie, { method: "POST", body: JSON.stringify({ password: temporaryPassword }) })).status, 200);
   assert.equal((await api("/api/auth/session", createdSession.cookie)).status, 401);
-  const reusedReset = await fetch(`${baseUrl}/api/auth/reset-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: resetToken, password: resetPassword }),
-  });
-  assert.equal(reusedReset.status, 400);
+  const temporarySession = await signIn(newEmail, temporaryPassword);
+  const resetPassword = "Reset!Employee2026";
+  assert.equal((await api("/api/users/me/password", temporarySession.cookie, { method: "POST", body: JSON.stringify({ currentPassword: temporaryPassword, newPassword: resetPassword }) })).status, 200);
   const resetSession = await signIn(newEmail, resetPassword);
   assert.equal((await api("/api/auth/session", resetSession.cookie)).status, 200);
   const profileUpdate = await api("/api/users/me", resetSession.cookie, {
