@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, X } from "lucide-react";
 import { useConfirm } from "@/components/confirm-dialog";
 import { EXPENSE_CLAIM_LABELS, EXPENSE_CLAIM_STATUSES, normalizeAmount, type ExpenseClaimStatusKey } from "@/lib/expense-claim-rules";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type Claim = {
   id: string;
@@ -77,7 +78,7 @@ export function ExpenseClaims({ canManage, initialStatus = "" }: { canManage: bo
   const [status, setStatus] = useState(FILTERS.some((filter) => filter.value === initialStatus) ? initialStatus : "");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [selected, setSelected] = useState<ClaimRow | null>(null);
   const pageSize = 25;
 
@@ -99,7 +100,7 @@ export function ExpenseClaims({ canManage, initialStatus = "" }: { canManage: bo
     } finally {
       setLoading(false);
     }
-  }, [page, status, search]);
+  }, [page, status, search, setError]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void load(); }, 250);
@@ -137,7 +138,7 @@ export function ExpenseClaims({ canManage, initialStatus = "" }: { canManage: bo
           <thead><tr><th>Booking #</th><th>Supplier</th><th>Booking date</th><th>Travel Desk</th><th>Booked</th><th>Expense #</th><th>Claim status</th><th>Approved</th><th className="travel-actions-cell">Actions</th></tr></thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={9} className="table-empty">Loading expense claims…</td></tr>
+              <tr><td colSpan={9} className="table-empty"><LoadingState label="Loading expense claims…" /></td></tr>
             ) : rows.length === 0 ? (
               <tr><td colSpan={9} className="table-empty"><strong>No external bookings found</strong><span>Finalized bookings marked as an external bill appear here.</span></td></tr>
             ) : rows.map((row) => (
@@ -176,7 +177,7 @@ export function ExpenseClaims({ canManage, initialStatus = "" }: { canManage: bo
 
 function ClaimDrawer({ row, onClose, onSaved }: { row: ClaimRow; onClose: () => void; onSaved: () => void }) {
   const [detail, setDetail] = useState<ClaimDetail | null>(null);
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useToastState("error");
 
   const [reloadKey, setReloadKey] = useState(0);
   const load = useCallback(() => setReloadKey((value) => value + 1), []);
@@ -191,7 +192,7 @@ function ClaimDrawer({ row, onClose, onSaved }: { row: ClaimRow; onClose: () => 
       })
       .catch((reason: unknown) => { if (active) setLoadError(reason instanceof Error ? reason.message : "Unable to load this claim."); });
     return () => { active = false; };
-  }, [row.bookingId, reloadKey]);
+  }, [row.bookingId, reloadKey, setLoadError]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) onClose(); };
@@ -217,7 +218,7 @@ function ClaimDrawer({ row, onClose, onSaved }: { row: ClaimRow; onClose: () => 
           <div><dt>Status</dt><dd><ClaimStatusPill claim={detail?.claim ?? row.claim} /></dd></div>
         </dl>
         {loadError && <p className="payment-alert" role="alert">{loadError}</p>}
-        {!detail && !loadError && <p className="travel-muted">Loading…</p>}
+        {!detail && !loadError && <LoadingState label="Loading…" />}
         {detail && (
           <>
             {detail.canManage && (
@@ -245,8 +246,8 @@ function ClaimForm({ bookingId, claim, defaultCurrency, bookedAmount, onSaved }:
   const [approvedCurrency, setApprovedCurrency] = useState(claim?.approvedCurrency ?? defaultCurrency ?? "");
   const [comment, setComment] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [error, setError] = useToastState("error");
+  const [success, setSuccess] = useToastState("success");
   const [fields, setFields] = useState<Record<string, string | string[]>>({});
   const [confirm, confirmDialog] = useConfirm();
 
@@ -328,7 +329,7 @@ function ClaimForm({ bookingId, claim, defaultCurrency, bookedAmount, onSaved }:
       {error && <p className="payment-alert" role="alert">{error}</p>}
       {success && <p className="payment-success" role="status">{success}</p>}
       <div className="claim-form-actions">
-        <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : claim ? "Save update" : "Save expense number"}</button>
+        <button className="button button-primary" type="submit" disabled={saving} aria-busy={saving}>{saving ? "Saving…" : claim ? "Save update" : "Save expense number"}</button>
       </div>
     </form>
   );

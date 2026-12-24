@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useConfirm } from "@/components/confirm-dialog";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type RoleOption = { key: string; name: string };
 type PermissionOption = { key: string; description: string };
@@ -43,8 +44,8 @@ export function UsersManager() {
   const [status, setStatus] = useState("all");
   const [roleFilter, setRoleFilter] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [error, setError] = useToastState("error");
+  const [notice, setNotice] = useToastState("success");
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
@@ -52,7 +53,7 @@ export function UsersManager() {
   const [permissionDraft, setPermissionDraft] = useState<string[]>([]);
   const [resetFor, setResetFor] = useState<UserRow | null>(null);
   const [resetPassword, setResetPassword] = useState("");
-  const [resetError, setResetError] = useState("");
+  const [resetError, setResetError] = useToastState("error");
   const [confirm, confirmDialog] = useConfirm();
 
   const loadUsers = useCallback(async () => {
@@ -74,7 +75,7 @@ export function UsersManager() {
     } finally {
       setLoading(false);
     }
-  }, [page, roleFilter, search, status]);
+  }, [page, roleFilter, search, status, setError]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadUsers(); }, search ? 250 : 0);
@@ -240,7 +241,7 @@ export function UsersManager() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td className="table-empty" colSpan={6}>Loading user accounts...</td></tr>
+                <tr><td className="table-empty" colSpan={6}><LoadingState label="Loading user accounts…" /></td></tr>
               ) : users.length === 0 ? (
                 <tr><td className="table-empty" colSpan={6}><span className="empty-icon"><UserRound size={21} /></span><strong>No users found</strong><span>Try adjusting your search or filters.</span></td></tr>
               ) : users.map((user) => {
@@ -345,7 +346,7 @@ export function UsersManager() {
               )}
               <div className="modal-actions">
                 <button className="button button-secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</button>
-                <button className="button button-primary" disabled={busy} type="submit">{busy ? "Creating..." : "Create employee"}</button>
+                <button className="button button-primary" disabled={busy} type="submit" aria-busy={busy}>{busy ? "Creating..." : "Create employee"}</button>
               </div>
             </form>
           </section>
@@ -367,7 +368,7 @@ export function UsersManager() {
               {resetError && <p className="form-message form-message-error" role="alert">{resetError}</p>}
               <div className="modal-actions">
                 <button className="button button-secondary" type="button" onClick={() => setResetFor(null)}>Cancel</button>
-                <button className="button button-primary" disabled={busy || !resetPassword} type="submit">{busy ? "Resetting..." : "Reset password"}</button>
+                <button className="button button-primary" disabled={busy} type="submit" aria-busy={busy}>{busy ? "Resetting..." : "Reset password"}</button>
               </div>
             </form>
           </section>
@@ -392,7 +393,7 @@ export function UsersManager() {
               </div>
               <div className="modal-actions">
                 <button className="button button-secondary" type="button" onClick={() => setPermissionsFor(null)}>Cancel</button>
-                <button className="button button-primary" disabled={busy} type="button" onClick={() => void savePermissions()}>{busy ? "Saving..." : "Save access"}</button>
+                <button className="button button-primary" disabled={busy} type="button" onClick={() => void savePermissions()} aria-busy={busy}>{busy ? "Saving..." : "Save access"}</button>
               </div>
             </div>
           </section>

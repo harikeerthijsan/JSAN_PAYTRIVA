@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Save, ShieldCheck } from "lucide-react";
 import { useConfirm } from "@/components/confirm-dialog";
+import { useToastState } from "@/components/toast";
 
 type Approver = { id: string; fullName: string; email: string; isActive: boolean };
 type Threshold = {
@@ -13,8 +14,8 @@ type Threshold = {
 export function ApprovalMatrix() {
   const [thresholds, setThresholds] = useState<Threshold[]>([]);
   const [approvers, setApprovers] = useState<Approver[]>([]);
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [error, setError] = useToastState("error");
+  const [message, setMessage] = useToastState("success");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Threshold[]>([]);
   const [confirm, confirmDialog] = useConfirm();
@@ -31,7 +32,7 @@ export function ApprovalMatrix() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to load approval matrix.");
     }
-  }, []);
+  }, [setError]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
@@ -92,7 +93,7 @@ export function ApprovalMatrix() {
       {confirmDialog}
       <div className="page-heading payment-heading">
         <div><span className="eyebrow">PAYMENT SETTINGS</span><h1>Approval matrix</h1><p>Assign active Approver-role users to the USD approval bands.</p></div>
-        <button className="button button-primary" disabled={busy} onClick={() => void save()}><Save size={15} /> Save matrix{changes.length ? ` (${changes.length})` : ""}</button>
+        <button className="button button-primary" disabled={busy} aria-busy={busy} onClick={() => void save()}><Save size={15} /> {busy ? "Saving…" : "Save matrix"}{changes.length ? ` (${changes.length})` : ""}</button>
       </div>
       <div className="payment-info workflow-warning-inline"><ShieldCheck size={18} /><span>Approval bands are evaluated against the final USD value saved with the request. Changes apply to new AP forwards; existing assignments remain unchanged.</span></div>
       {thresholds.map((threshold) => {

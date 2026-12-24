@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { Repeat } from "lucide-react";
 import { useConfirm } from "@/components/confirm-dialog";
+import { toast, useToastState } from "@/components/toast";
 
 type Schedule = { frequency: "MONTHLY" | "QUARTERLY" | "YEARLY"; dayOfMonth: number; nextRunAt: string; isActive: boolean; lastRunAt: string | null; lastRequestId: string | null };
 const FREQUENCY_LABELS: Record<Schedule["frequency"], string> = { MONTHLY: "Every month", QUARTERLY: "Every 3 months", YEARLY: "Every year" };
@@ -17,7 +18,7 @@ export function RecurringPaymentPanel({ requestId }: { requestId: string }) {
   const [frequency, setFrequency] = useState<Schedule["frequency"]>("MONTHLY");
   const [dayOfMonth, setDayOfMonth] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [confirm, confirmDialog] = useConfirm();
 
   useEffect(() => {
@@ -47,6 +48,7 @@ export function RecurringPaymentPanel({ requestId }: { requestId: string }) {
       if (!response.ok) throw new Error(result.error ?? "Unable to update the recurring payment.");
       setSchedule(result.schedule);
       setEditing(false);
+      toast.success(method === "DELETE" ? "Recurring payment stopped." : "Recurring schedule saved.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to update the recurring payment.");
     } finally {
@@ -78,7 +80,7 @@ export function RecurringPaymentPanel({ requestId }: { requestId: string }) {
           {schedule.lastRequestId && <p className="recurring-help">Latest draft: <Link href={`/payment-requests/${schedule.lastRequestId}`}>open it</Link></p>}
           <div className="recurring-actions">
             <button className="button button-secondary" type="button" disabled={busy} onClick={() => setEditing(true)}>Change schedule</button>
-            <button className="button button-danger" type="button" disabled={busy} onClick={() => void stop()}>Stop repeating</button>
+            <button className="button button-danger" type="button" disabled={busy} aria-busy={busy} onClick={() => void stop()}>Stop repeating</button>
           </div>
         </div>
       )}
@@ -98,7 +100,7 @@ export function RecurringPaymentPanel({ requestId }: { requestId: string }) {
           </div>
           <div className="recurring-actions">
             {editing && <button className="button button-secondary" type="button" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>}
-            <button className="button button-primary" type="submit" disabled={busy}><Repeat size={15} /> {active ? "Save schedule" : "Make recurring"}</button>
+            <button className="button button-primary" type="submit" disabled={busy} aria-busy={busy}><Repeat size={15} /> {active ? "Save schedule" : "Make recurring"}</button>
           </div>
         </form>
       )}

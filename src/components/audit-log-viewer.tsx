@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import type { FormEvent } from "react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type AuditEntry = {
   id: string;
@@ -38,7 +39,7 @@ export function AuditLogViewer() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
 
   const loadEntries = useCallback(async () => {
     setLoading(true);
@@ -59,7 +60,7 @@ export function AuditLogViewer() {
     } finally {
       setLoading(false);
     }
-  }, [appliedAction, appliedFrom, appliedSearch, appliedTo, page]);
+  }, [appliedAction, appliedFrom, appliedSearch, appliedTo, page, setError]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadEntries(); }, 0);
@@ -105,7 +106,7 @@ export function AuditLogViewer() {
 
       <section className="panel audit-table-panel" aria-label="Audit records">
         <div className="panel-heading">
-          <div><h2>Activity history</h2><p>{loading ? "Loading audit entries…" : `${total.toLocaleString()} recorded actions`}</p></div>
+          <div><h2>Activity history</h2><p>{loading ? <LoadingState inline label="Loading audit entries…" /> : `${total.toLocaleString()} recorded actions`}</p></div>
         </div>
         <div className="audit-list">
           {!loading && entries.length === 0 && <p className="audit-empty">No audit entries match these filters.</p>}

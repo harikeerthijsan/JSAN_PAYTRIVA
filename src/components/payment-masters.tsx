@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Plus, RefreshCw, ToggleLeft, ToggleRight } from "lucide-react";
 import { useConfirm } from "@/components/confirm-dialog";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type Master = { id?: string; code?: string; name: string; symbol?: string; decimalPlaces?: number; isActive: boolean };
 type Data = {
@@ -27,9 +28,9 @@ type Section = "entity" | "costCenter" | "project" | "exchangeRate" | "financial
 export function PaymentMasters() {
   const [data, setData] = useState<Data>({ entities: [], currencies: [], costCenters: [], projects: [], rates: [], financialRules: [] });
   const [section, setSection] = useState<Section>("entity");
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [confirm, confirmDialog] = useConfirm();
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useToastState("success");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -50,6 +51,8 @@ export function PaymentMasters() {
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
+    // Runs once on mount; load only uses stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -137,11 +140,11 @@ export function PaymentMasters() {
               <label className="payment-field"><span>Name</span><input name="name" required maxLength={160} /></label>
               {(section === "entity" || section === "costCenter" || section === "project") && <label className="payment-field"><span>Code (optional except cost center)</span><input name="code" maxLength={40} required={section === "costCenter"} /></label>}
             </>}
-            <button className="button button-primary" type="submit" disabled={busy}><Plus size={15} /> {busy ? "Saving…" : "Add value"}</button>
+            <button className="button button-primary" type="submit" disabled={busy} aria-busy={busy}><Plus size={15} /> {busy ? "Saving…" : "Add value"}</button>
           </form>
         </section>
         <section className="panel payment-master-list">
-          <div className="panel-heading"><div><h2>{title}</h2><p>{loading ? "Loading…" : "Active and inactive configured values"}</p></div><button className="icon-button" aria-label="Refresh master data" onClick={() => void load()}><RefreshCw size={16} /></button></div>
+          <div className="panel-heading"><div><h2>{title}</h2><p>{loading ? <LoadingState inline label="Loading…" /> : "Active and inactive configured values"}</p></div><button className="icon-button" aria-label="Refresh master data" onClick={() => void load()}><RefreshCw size={16} /></button></div>
           {section === "exchangeRate" ? <div className="master-value-list">{data.rates.map((rate) => <div className="master-value" key={rate.id}><span><strong>{rate.currencyCode} → USD</strong><small>1 {rate.currencyCode} = {rate.usdPerUnit} USD · {rate.source}</small></span><small>{new Date(rate.effectiveAt).toLocaleDateString()}</small></div>)}{!data.rates.length && <p className="payment-muted">No exchange rates configured.</p>}</div> : section === "financialRule" ? <div className="master-value-list">{data.financialRules.map((rule) => <div className={`master-value${!rule.isActive ? " master-value-inactive" : ""}`} key={rule.id}><span><strong>{rule.name}</strong><small>{rule.ruleKind === "WITHHOLDING_TAX" ? "Withholding tax" : "Other deduction"} · {rule.calculation === "PERCENTAGE" ? `${rule.value}%` : `${rule.currency?.symbol ?? ""} ${rule.value} ${rule.currency?.code ?? ""}`} · {rule.isActive ? "Active" : "Inactive"}</small></span><button className="table-action" onClick={() => void toggle("financialRule", rule)} aria-label={`${rule.isActive ? "Deactivate" : "Activate"} ${rule.name}`}>{rule.isActive ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}</button></div>)}{!data.financialRules.length && <p className="payment-muted">No financial rules configured.</p>}</div> : <div className="master-value-list">{data[section === "entity" ? "entities" : section === "costCenter" ? "costCenters" : "projects"].map((item) => <div className={`master-value${!item.isActive ? " master-value-inactive" : ""}`} key={item.id ?? item.code}><span><strong>{item.code ? `${item.code} — ` : ""}{item.name}</strong><small>{item.isActive ? "Active" : "Inactive"}</small></span><button className="table-action" onClick={() => void toggle(section as Exclude<Section, "exchangeRate" | "financialRule">, item)} aria-label={`${item.isActive ? "Deactivate" : "Activate"} ${item.name}`}>{item.isActive ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}</button></div>)}{!data[section === "entity" ? "entities" : section === "costCenter" ? "costCenters" : "projects"].length && <p className="payment-muted">No master data configured.</p>}</div>}
         </section>
       </div>

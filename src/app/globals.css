@@ -3512,3 +3512,77 @@ body {
   .travel-editor .travel-section, .travel-editor .travel-advanced { padding: 12px; }
   .travel-editor .payment-field-grid, .travel-editor .travel-row-grid { grid-template-columns: 1fr; }
 }
+
+/* ---- Popup messages (toasts) ---- */
+.toast-stack { position: fixed; z-index: 1000; top: 18px; right: 18px; display: flex; flex-direction: column; gap: 10px; width: min(380px, calc(100vw - 36px)); pointer-events: none; }
+.toast { display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 12px 14px; color: #1d363e; border: 1px solid #e3e9e9; border-left-width: 4px; border-radius: 10px; background: #fff; box-shadow: 0 12px 30px rgb(29 54 62 / 16%); font-size: 13px; line-height: 1.45; pointer-events: auto; animation: toast-in .22s ease-out; }
+.toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast > svg { flex: none; margin-top: 1px; }
+.toast button { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: -2px -2px 0 0; padding: 0; color: #7d8ca2; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+.toast button:hover { color: #1d363e; background: #f1f5f6; }
+.toast-success { border-left-color: #12a06e; }
+.toast-success > svg { color: #12a06e; }
+.toast-error { border-left-color: #d14343; }
+.toast-error > svg { color: #d14343; }
+.toast-info { border-left-color: #2563eb; }
+.toast-info > svg { color: #2563eb; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+/* ---- Fields that need attention: red outline ----
+   A field with an error message under it, a field marked aria-invalid, or a required field left
+   empty after the person tried to submit. */
+.payment-field:has(.field-error) :is(input, select, textarea),
+.payment-field:has(.field-error) .travel-lookup-selected,
+:is(input, select, textarea)[aria-invalid="true"],
+form[data-submitted="true"] :is(input, select, textarea):invalid {
+  border-color: #d14343 !important;
+  background-color: #fffafa !important;
+  box-shadow: 0 0 0 3px rgb(209 67 67 / 12%) !important;
+}
+.payment-field:has(.field-error) > span,
+.payment-field:has(:is(input, select, textarea)[aria-invalid="true"]) > span,
+form[data-submitted="true"] .payment-field:has(:invalid) > span { color: #b53939; }
+.field-error { color: #b53939; font-size: 11px; font-weight: 500; }
+
+/* ---- Busy buttons: a spinner while the action runs ---- */
+:is(button, .button)[aria-busy="true"] { position: relative; cursor: progress; }
+:is(button, .button)[aria-busy="true"]::before { content: ""; display: inline-block; flex: none; width: 13px; height: 13px; margin-right: 7px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: route-spin .7s linear infinite; }
+:is(button, .button)[aria-busy="true"] > svg { display: none; }
+
+/* ---- A page or panel that is loading ---- */
+.loading-state { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 120px; padding: 24px; color: #5d6f74; font-size: 13px; }
+.loading-state .route-spinner { width: 20px; height: 20px; border-width: 2.5px; }
+.loading-inline { display: inline-flex; align-items: center; gap: 6px; }
+.loading-inline .route-spinner { width: 11px; height: 11px; border-width: 2px; }
+/* Sign-in and password pages draw the border on the wrapper around the input. */
+.input-wrap:has(input[aria-invalid="true"]),
+form[data-submitted="true"] .input-wrap:has(input:invalid) { border-color: #d14343 !important; background-color: #fffafa !important; box-shadow: 0 0 0 3px rgb(209 67 67 / 12%) !important; }
+.input-wrap input[aria-invalid="true"],
+form[data-submitted="true"] .input-wrap input:invalid { background-color: transparent !important; box-shadow: none !important; }
+
+/* ---- Payment requests: bulk upload ---- */
+.bulk-step { display: flex; gap: 16px; margin-top: 14px; padding: 18px 20px; }
+.bulk-step-number { display: grid; flex: none; width: 30px; height: 30px; place-items: center; color: #fff; border-radius: 50%; background: #2563eb; font-size: 13px; font-weight: 700; }
+.bulk-step-body { flex: 1; min-width: 0; }
+.bulk-step-body h2 { margin: 3px 0 4px; font-size: 15px; }
+.bulk-step-body > p { margin: 0 0 12px; color: #5d6f74; font-size: 12.5px; line-height: 1.55; }
+.bulk-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 12px; }
+.bulk-pickers input[type="file"] { height: auto; padding: 8px 10px; }
+.bulk-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.bulk-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.bulk-chip-submit { color: #07805b; background: #e9fbf2; }
+.bulk-chip-draft { color: #3d5a8a; background: #eef3fc; }
+.bulk-chip-skip { color: #9a3b3b; background: #fcefef; }
+.bulk-table td small { display: block; color: #7d8ca2; }
+.bulk-row-error td { background: #fff7f7; }
+.bulk-errors { margin: 0; padding-left: 16px; color: #b53939; font-size: 12px; }
+.bulk-ok, .bulk-warn { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.bulk-ok { color: #07805b; }
+.bulk-warn { color: #8a5a00; }
+.bulk-option { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }
+.bulk-step .payment-form-actions { justify-content: flex-end; }
+@media (max-width: 720px) { .bulk-pickers { grid-template-columns: 1fr; } .bulk-step { padding: 14px; } }
+.bulk-table td { white-space: normal; vertical-align: top; }
+.bulk-table td:last-child, .bulk-table th:last-child { min-width: 260px; }
+.payment-table.bulk-table { min-width: 760px; white-space: normal; }

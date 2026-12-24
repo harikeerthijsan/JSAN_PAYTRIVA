@@ -32,17 +32,18 @@ const COUNTRIES = REGION_CODES.map((code) => ({
 type TypeSelectProps = {
   value: string;
   readOnly: boolean;
+  invalid?: boolean;
   onChange: (value: string) => void;
 };
 
-function TypeSelect({ label, options, value, readOnly, onChange }: TypeSelectProps & {
+function TypeSelect({ label, options, value, readOnly, invalid = false, onChange }: TypeSelectProps & {
   label: string;
   options: readonly string[];
 }) {
   return (
     <label className="payment-field">
       <span>{label} <span className="travel-required" aria-hidden="true">*</span></span>
-      <select required value={value} disabled={readOnly} onChange={(event) => onChange(event.target.value)}>
+      <select required value={value} disabled={readOnly} aria-invalid={invalid || undefined} onChange={(event) => onChange(event.target.value)}>
         <option value="">Select {label.toLowerCase()}</option>
         {value && !options.includes(value) && <option value={value}>{value}</option>}
         {options.map((option) => <option key={option} value={option}>{option}</option>)}

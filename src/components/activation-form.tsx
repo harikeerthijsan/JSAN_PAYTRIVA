@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { ArrowRight, KeyRound, LockKeyhole } from "lucide-react";
+import { useToastState, toast } from "@/components/toast";
 
 export function ActivationForm() {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -20,7 +21,7 @@ export function ActivationForm() {
       return;
     }
     if (password !== confirm) {
-      setError("Passwords do not match.");
+      setError("Passwords do not match.");
       return;
     }
     setBusy(true);
@@ -33,10 +34,12 @@ export function ActivationForm() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to update your password.");
       window.history.replaceState(null, "", window.location.pathname);
+      toast.success("Your account is active.");
       router.replace("/dashboard");
       router.refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to update your password.");
+      const message = reason instanceof Error ? reason.message : "Unable to update your password.";
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -68,13 +71,14 @@ export function ActivationForm() {
           maxLength={72}
           type="password"
           value={confirm}
+          aria-invalid={error === "Passwords do not match."}
           onChange={(event) => setConfirm(event.target.value)}
           required
         />
       </div>
       <p className="password-hint">At least 12 characters with uppercase, lowercase, a number, and a symbol; maximum 72 UTF-8 bytes.</p>
       {error && <p className="form-message form-message-error" role="alert">{error}</p>}
-      <button className="button button-primary auth-submit" disabled={busy} type="submit">
+      <button className="button button-primary auth-submit" disabled={busy} aria-busy={busy} type="submit">
         {busy ? "Saving..." : "Activate account"}
         {!busy && <ArrowRight size={17} />}
       </button>

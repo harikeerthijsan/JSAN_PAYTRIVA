@@ -23,6 +23,7 @@ import {
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import type { LiveDashboardRates } from "@/lib/live-dashboard-rates";
 import { dashboardMoney } from "@/lib/dashboard-currency";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type KpiValue = { usd: string; count: number };
 type ManagementData = {
@@ -169,7 +170,7 @@ export function FinancialOverview({
   const money = useCallback((value: string | number | null | undefined) => dashboardMoney(value, selectedCurrency), [selectedCurrency]);
   const [data, setData] = useState<OverviewData>({ recent: [] });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const canManageReports = permissions.includes("reports:access");
   const canAccessAp = permissions.includes("ap:access");
   const canApprove = permissions.includes("approvals:access");
@@ -235,7 +236,7 @@ export function FinancialOverview({
     } finally {
       setLoading(false);
     }
-  }, [canAccessAp, canApprove, canManageReports, canReadRequests, canViewCalendar]);
+  }, [canAccessAp, canApprove, canManageReports, canReadRequests, canViewCalendar, setError]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
@@ -387,7 +388,7 @@ export function FinancialOverview({
                 {statuses.slice(0, 6).map((item, index) => (
                   <div key={item.status}><i className={`status-color status-color-${index}`} /><span>{statusLabel(item.status)}</span><strong>{item.count}</strong></div>
                 ))}
-                {!statuses.length && <p>{loading ? "Loading activity…" : "No request activity yet."}</p>}
+                {!statuses.length && <p>{loading ? <LoadingState inline label="Loading activity…" /> : "No request activity yet."}</p>}
               </div>
             </div>
           )}
@@ -408,7 +409,7 @@ export function FinancialOverview({
                 {statuses.slice(0, 6).map((item, index) => (
                   <div key={item.status}><i className={`status-color status-color-${index}`} /><span>{statusLabel(item.status)}</span><strong>{item.count}</strong></div>
                 ))}
-                {!statuses.length && <p>{loading ? "Loading activity…" : "No request activity yet."}</p>}
+                {!statuses.length && <p>{loading ? <LoadingState inline label="Loading activity…" /> : "No request activity yet."}</p>}
               </div>
             </div>
           </article>
@@ -452,7 +453,7 @@ export function FinancialOverview({
       <section className="overview-bottom">
         <article className="overview-panel overview-recent-panel">
           <div className="overview-panel-heading">
-            <div><span className="overview-panel-icon"><FileCheck2 size={17} /></span><div><h2>{canApprove && !canReadRequests ? "Assigned requests" : canAccessAp && !canReadRequests ? "Payment queue" : "Recent payment requests"}</h2><p>{loading ? "Loading latest activity…" : `${data.recent.length} latest records`}</p></div></div>
+            <div><span className="overview-panel-icon"><FileCheck2 size={17} /></span><div><h2>{canApprove && !canReadRequests ? "Assigned requests" : canAccessAp && !canReadRequests ? "Payment queue" : "Recent payment requests"}</h2><p>{loading ? <LoadingState inline label="Loading latest activity…" /> : `${data.recent.length} latest records`}</p></div></div>
             {canReadRequests && <Link href="/payment-requests">View all <ArrowRight size={14} /></Link>}
           </div>
           <div className="overview-table-wrap">

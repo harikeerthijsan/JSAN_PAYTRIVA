@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { CalendarDays, CircleDollarSign, ClipboardCheck, Clock3, FileClock, FileWarning, ListChecks, RefreshCw } from "lucide-react";
+import { useToastState } from "@/components/toast";
 
 type DashboardData = {
   metrics: {
@@ -34,7 +35,7 @@ export function APManagementDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [filters, setFilters] = useState(emptyFilters);
   const [applied, setApplied] = useState(emptyFilters);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -50,7 +51,7 @@ export function APManagementDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [applied]);
+  }, [applied, setError]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);

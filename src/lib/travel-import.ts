@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { Prisma, TravelBookingStatus, TravelBillingStatus, TravelImportRowDisposition } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { isSupportedTravelCurrency } from "@/lib/travel-finance";
+import { cellToText, parseDate } from "@/lib/xlsx-cells";
 
 export const TRAVEL_IMPORT = "travel:import";
 export const TEMPLATE_VERSION = "TRV-IMPORT-TPL-1";
@@ -91,42 +92,6 @@ export type StagedRow = {
 };
 
 export type ParseResult = { ok: true; sheetName: string; rows: StagedRow[] } | { ok: false; error: string };
-
-function cellToText(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === "number") return String(value);
-  return String(value).trim();
-}
-
-// Convert an Excel date serial to an ISO day with NO timezone shift (SSF works in UTC-free y/m/d),
-// avoiding the off-by-one that `cellDates` + toISOString() introduces in non-UTC environments.
-function excelSerialToIso(serial: number): string | null {
-  const parsed = XLSX.SSF.parse_date_code(serial);
-  if (!parsed || !parsed.y) return null;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${parsed.y}-${pad(parsed.m)}-${pad(parsed.d)}`;
-}
-
-function parseDate(value: unknown): { iso: string | null; ambiguous: boolean } {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    const iso = excelSerialToIso(value);
-    return iso ? { iso, ambiguous: false } : { iso: null, ambiguous: true };
-  }
-  if (value instanceof Date && Number.isFinite(value.getTime())) {
-    // A Date built by SheetJS encodes the sheet's y/m/d in local time; read those parts directly.
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return { iso: `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`, ambiguous: false };
-  }
-  const text = cellToText(value);
-  if (!text) return { iso: null, ambiguous: false };
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    const date = new Date(`${text}T00:00:00.000Z`);
-    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === text ? { iso: text, ambiguous: false } : { iso: null, ambiguous: true };
-  }
-  // Non-ISO textual dates (e.g. 8/1/2026) are ambiguous between day/month orderings.
-  return { iso: null, ambiguous: true };
-}
 
 // Parse and normalize an uploaded workbook into staged rows. `canFinance` governs whether the
 // finance-protected columns are imported. Source row/column coordinates are preserved on errors.

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, BadgeCheck, CircleX, Clock3, MessageSquareMore, RefreshCw } from "lucide-react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type ApprovalItem = {
   id: string;
@@ -29,7 +30,7 @@ type DashboardData = {
 
 export function ApprovalDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
   const load = useCallback(async () => {
     setError("");
@@ -43,7 +44,7 @@ export function ApprovalDashboard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setError]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
@@ -67,7 +68,7 @@ export function ApprovalDashboard() {
       {error && <div className="payment-alert" role="alert">{error}</div>}
       {stats?.capped && <div className="payment-info">Showing the most recent 200 records. Contact an administrator for a full historical export.</div>}
       <section className="panel payment-list-panel">
-        <div className="panel-heading"><div><h2>Assigned requests</h2><p>{loading ? "Loading…" : `${data?.items.length ?? 0} assigned records`}</p></div></div>
+        <div className="panel-heading"><div><h2>Assigned requests</h2><p>{loading ? <LoadingState inline label="Loading…" /> : `${data?.items.length ?? 0} assigned records`}</p></div></div>
         <div className="payment-table-wrap"><table className="payment-table"><thead><tr>
           <th>Transaction</th><th>Vendor / invoice</th><th>Project</th><th>Invoice value</th><th>USD equivalent</th><th>Due date</th><th>Requestor</th><th>Submitted</th><th>Status / age</th><th />
         </tr></thead><tbody>

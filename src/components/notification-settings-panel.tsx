@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Check, MailCheck, RotateCw, Save, Send } from "lucide-react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 const categoryLabels: Record<string, string> = {
   request_submitted: "Request submission and resubmission",
@@ -59,8 +60,8 @@ export function NotificationSettingsPanel({ timeZone }: { timeZone: string }) {
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [password, setPassword] = useState("");
   const [testEmail, setTestEmail] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [message, setMessage] = useToastState("success");
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -76,7 +77,7 @@ export function NotificationSettingsPanel({ timeZone }: { timeZone: string }) {
       setDeliveries(result.deliveries);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load notification settings."); }
     finally { setLoading(false); }
-  }, []);
+  }, [setError]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
@@ -130,7 +131,7 @@ export function NotificationSettingsPanel({ timeZone }: { timeZone: string }) {
       <div className="page-heading payment-heading"><div><span className="eyebrow">PLATFORM ADMINISTRATION</span><h1>Notification settings</h1><p>Configure email delivery, event categories, reminder intervals, and branded message templates.</p></div><button className="button button-secondary" onClick={() => void load()}><RotateCw size={15} /> Refresh</button></div>
       {error && <div className="payment-alert" role="alert">{error}</div>}
       {message && <div className="payment-success" role="status"><Check size={15} /> {message}</div>}
-      {loading || !settings ? <p>Loading notification configuration…</p> : <div className="notification-settings-form">
+      {loading || !settings ? <LoadingState label="Loading notification configuration…" /> : <div className="notification-settings-form">
         <section className="panel notification-settings-section">
           <div className="panel-heading"><div><h2>Email provider</h2><p>{settings.smtpConfigured ? "Email delivery is configured." : "SMTP details are not fully configured. Settings are encrypted at rest; credentials are never returned to the browser."}</p></div><MailCheck size={20} /></div>
           <div className="payment-field-grid">
@@ -142,7 +143,7 @@ export function NotificationSettingsPanel({ timeZone }: { timeZone: string }) {
             <label className="notification-toggle"><input type="checkbox" checked={settings.smtpSecure} onChange={(event) => updateSetting("smtpSecure", event.target.checked)} /> Use secure TLS connection</label>
             <label className="notification-toggle"><input type="checkbox" checked={settings.emailEnabled} onChange={(event) => updateSetting("emailEnabled", event.target.checked)} /> Enable email notifications</label>
           </div>
-          <form className="notification-test-form" onSubmit={(event) => void sendTest(event)}><label className="payment-field"><span>Send a test email to</span><input type="email" required value={testEmail} onChange={(event) => setTestEmail(event.target.value)} /></label><button className="button button-secondary" type="submit" disabled={testing || !testEmail}><Send size={15} /> {testing ? "Sending…" : "Send test"}</button></form>
+          <form className="notification-test-form" onSubmit={(event) => void sendTest(event)}><label className="payment-field"><span>Send a test email to</span><input type="email" required value={testEmail} onChange={(event) => setTestEmail(event.target.value)} /></label><button className="button button-secondary" type="submit" disabled={testing || !testEmail} aria-busy={testing}><Send size={15} /> {testing ? "Sending…" : "Send test"}</button></form>
         </section>
         <section className="panel notification-settings-section">
           <div className="panel-heading"><div><h2>Notification categories</h2><p>Disable a category to stop creating both in-app and email notifications for that event group.</p></div></div>
@@ -160,7 +161,7 @@ export function NotificationSettingsPanel({ timeZone }: { timeZone: string }) {
             <label className="payment-field"><span>Message body</span><textarea rows={4} value={template.body} onChange={(event) => updateTemplate(template.key, "body", event.target.value)} maxLength={4000} /></label>
           </div>)}</div>
         </section>
-        <div className="notification-settings-submit"><button className="button button-primary" type="button" onClick={() => void save()} disabled={saving}><Save size={15} /> {saving ? "Saving…" : "Save notification settings"}</button></div>
+        <div className="notification-settings-submit"><button className="button button-primary" type="button" onClick={() => void save()} disabled={saving} aria-busy={saving}><Save size={15} /> {saving ? "Saving…" : "Save notification settings"}</button></div>
       </div>}
       <section className="panel notification-deliveries-panel">
         <div className="panel-heading"><div><h2>Email delivery history</h2><p>Pending, sent, and failed delivery attempts · timestamps in {timeZone}.</p></div></div>

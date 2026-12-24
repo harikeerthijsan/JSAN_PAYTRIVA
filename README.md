@@ -127,6 +127,8 @@ Email delivery is asynchronous and handled by the background jobs. Deploy and ap
 
 Entities, currencies, cost centers, projects, and exchange rates are managed under **Payment settings** by users with `payments:manage_masters`. Exchange rates are entered by an authorized administrator as USD per one unit of foreign currency, with a source and effective date. USD is treated as the base currency at 1:1; no other rate is guessed or hardcoded. Rates are also fetched automatically from Frankfurter (api.frankfurter.dev) for the invoice, payment, or booking date when no rate is saved for that day; a manually entered rate for a date takes precedence. A request submission uses the latest configured rate effective on or before its invoice date and saves the rate, source, and effective date used. Missing rates block submission.
 
+**Bulk upload of payment requests:** **Payment requests → Bulk upload** downloads an Excel template (with the active entities, cost centers, projects and currencies on a Lists sheet). The uploaded file is checked row by row with the same rules as the form, including exchange rates and duplicates, and shown as a preview. On confirm, each row is created through the normal payment request API: rows whose invoice file was picked (matched by the "Invoice file name" column, or a file named after the invoice number) are submitted for review, the others are saved as drafts. At most 200 rows per file.
+
 Invoices and attachments accept PDF, XLS, XLSX, and JPG/JPEG, with extension, MIME type, and file-signature checks. Files are stored outside the public directory under random private storage keys. Downloads and previews are served through authenticated routes after owner/AP permission checks. Configure persistent private storage before production deployment; multi-instance deployments need shared private object storage or a shared private volume.
 
 The duplicate guard normalizes vendor (case, accents, punctuation and legal forms such as Ltd/Limited/Inc are ignored), invoice number (separators and leading zeros are ignored), and invoice value, and stores a unique fingerprint for submitted requests. The payment form suggests vendor names already in use and offers the existing spelling when a variant is typed.
@@ -159,6 +161,8 @@ The duplicate guard normalizes vendor (case, accents, punctuation and legal form
 | `GET`, `POST` | `/api/payment-requests` | Filter/paginate permitted requests or create a draft; POST requires `payments:create` |
 | `GET`, `PATCH` | `/api/payment-requests/[id]` | Read an authorized request or update/submit an owned draft |
 | `POST`, `DELETE` | `/api/payment-requests/[id]/documents` | Upload or remove documents on an owned draft |
+| `GET` | `/api/payment-requests/import` | Download the bulk upload Excel template |
+| `POST` | `/api/payment-requests/import` | Check an uploaded bulk upload file and return a preview (saves nothing) |
 | `GET` | `/api/payment-documents/[id]` | Download or preview an authorized invoice/attachment |
 | `GET` | `/api/ap/reviews` | Filtered AP review queue; requires `ap:access` |
 | `POST` | `/api/payment-requests/[id]/workflow` | Start AP review, forward, return, reject, approve, or request clarification; action-specific AP/approver permission and status checks |

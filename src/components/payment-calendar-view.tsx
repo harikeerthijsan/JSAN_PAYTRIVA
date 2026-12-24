@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, RotateCw } from "lucide-react";
 import { convertFromUsd, CurrencySwitcher, type CurrencyOption, resolveCurrency } from "@/components/currency-switcher";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type Category = "COMPLETED" | "OVERDUE" | "AT_RISK" | "DUE_THIS_WEEK" | "UPCOMING" | "UNSCHEDULED";
 
@@ -88,7 +89,7 @@ export function PaymentCalendarView({ canManage }: { canManage: boolean }) {
   const [upcomingNext, setUpcomingNext] = useState<string>("");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [displayCurrency, setDisplayCurrency] = useState("USD");
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
 
   const summaryCurrency = resolveCurrency(summary?.currencies ?? [], displayCurrency);
@@ -126,7 +127,7 @@ export function PaymentCalendarView({ canManage }: { canManage: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [range.start, range.end, category, vendor, projectId]);
+  }, [range.start, range.end, category, vendor, projectId, setError]);
 
   const loadUpcoming = useCallback(async () => {
     setError("");
@@ -145,7 +146,7 @@ export function PaymentCalendarView({ canManage }: { canManage: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [vendor, projectId]);
+  }, [vendor, projectId, setError]);
 
   const loadSummary = useCallback(async () => {
     setError("");
@@ -160,7 +161,7 @@ export function PaymentCalendarView({ canManage }: { canManage: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     fetch("/api/payment-masters").then((response) => (response.ok ? response.json() : null)).then((data) => {
@@ -254,7 +255,7 @@ export function PaymentCalendarView({ canManage }: { canManage: boolean }) {
             </div>
           </div>
 
-          {loading && <p>Loading payment calendar…</p>}
+          {loading && <LoadingState label="Loading payment calendar…" />}
 
           {!loading && view === "month" && (
             <div className="calendar-grid-wrap panel">
@@ -313,7 +314,7 @@ export function PaymentCalendarView({ canManage }: { canManage: boolean }) {
 
       {tab === "upcoming" && (
         <>
-          {loading && <p>Loading upcoming payments…</p>}
+          {loading && <LoadingState label="Loading upcoming payments…" />}
           {!loading && (
             <p className="calendar-note">Next Wednesday payment run: <strong>{upcomingNext || "—"}</strong></p>
           )}
@@ -340,7 +341,7 @@ export function PaymentCalendarView({ canManage }: { canManage: boolean }) {
           <div className="financials-toolbar">
             <CurrencySwitcher currencies={summary?.currencies ?? []} value={displayCurrency} onChange={setDisplayCurrency} />
           </div>
-          {loading && <p>Loading financial summary…</p>}
+          {loading && <LoadingState label="Loading financial summary…" />}
           {!loading && summary && (
             <>
               <div className="summary-kpis">

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, CalendarDays, CheckSquare, Square } from "lucide-react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type PaymentItem = {
   id: string;
@@ -44,8 +45,9 @@ export function APPaymentQueue() {
   const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkDate, setBulkDate] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [message, setMessage] = useToastState("success");
+  const [scheduling, setScheduling] = useState(false);
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
 
   const params = useMemo(() => {
@@ -76,14 +78,16 @@ export function APPaymentQueue() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to load payment processing queue.");
     } finally { setLoading(false); }
-  }, [params]);
+  }, [params, setError]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
 
   async function schedule(ids: string[]) {
-    if (!bulkDate || !ids.length) return;
+    if (!ids.length) return;
+    if (!bulkDate) { setError("Choose the planned payment date first."); return; }
+    setScheduling(true);
     setError("");
     setMessage("");
     const results = await Promise.all(ids.map(async (id) => {
@@ -98,6 +102,7 @@ export function APPaymentQueue() {
     if (failures.length) setError(`${failures.length} of ${ids.length} schedules could not be saved. ${failures[0].result.error ?? ""}`);
     else setMessage(`${ids.length} payment${ids.length === 1 ? "" : "s"} scheduled for ${bulkDate}.`);
     setSelected([]);
+    setScheduling(false);
     await load();
   }
 
@@ -124,11 +129,11 @@ export function APPaymentQueue() {
         <label className="payment-field"><span>Due to</span><input type="date" value={dueTo} onChange={(event) => { setDueTo(event.target.value); setPage(1); }} /></label>
         <label className="payment-field"><span>Sort by</span><select value={`${sort}:${direction}`} onChange={(event) => { const [nextSort, nextDirection] = event.target.value.split(":"); setSort(nextSort); setDirection(nextDirection); }}><option value="dueDate:asc">Due date · earliest</option><option value="dueDate:desc">Due date · latest</option><option value="vendorName:asc">Vendor · A–Z</option><option value="invoiceDate:desc">Invoice date · newest</option><option value="transactionId:asc">Transaction ID</option></select></label>
       </section>
-      {selected.length > 0 && <div className="panel ap-bulk-bar"><strong>{selected.length} selected</strong><input aria-label="Bulk planned payment date" type="date" value={bulkDate} onChange={(event) => setBulkDate(event.target.value)} /><button className="button button-primary" disabled={!bulkDate} onClick={() => void schedule(selected)}><CalendarDays size={15} /> Schedule selected</button></div>}
+      {selected.length > 0 && <div className="panel ap-bulk-bar"><strong>{selected.length} selected</strong><input aria-label="Bulk planned payment date" type="date" value={bulkDate} aria-invalid={error === "Choose the planned payment date first." || undefined} onChange={(event) => setBulkDate(event.target.value)} /><button className="button button-primary" disabled={scheduling} aria-busy={scheduling} onClick={() => void schedule(selected)}><CalendarDays size={15} /> Schedule selected</button></div>}
       {error && <div className="payment-alert" role="alert">{error}</div>}
       {message && <div className="payment-success" role="status">{message}</div>}
       <section className="panel payment-list-panel">
-        <div className="panel-heading"><div><h2>Approved invoices</h2><p>{loading ? "Loading…" : `${total} eligible requests · page ${page} of ${pages}`}</p></div></div>
+        <div className="panel-heading"><div><h2>Approved invoices</h2><p>{loading ? <LoadingState inline label="Loading…" /> : `${total} eligible requests · page ${page} of ${pages}`}</p></div></div>
         <div className="payment-table-wrap"><table className="payment-table ap-processing-table"><thead><tr>
           <th><button className="icon-button" aria-label="Select all rows on page" onClick={() => setSelected(selected.length === items.length ? [] : items.map((item) => item.id))}>{selected.length === items.length && items.length ? <CheckSquare size={16} /> : <Square size={16} />}</button></th>
           <th>Transaction ID</th><th>Vendor / invoice</th><th>Project</th><th>Cost center</th><th>Currency</th><th>Invoice value</th><th>USD equivalent</th><th>Tax</th><th>Total payable</th><th>Due date</th><th>Planned date</th><th>Approval date</th><th>Approver</th><th>Status</th><th />

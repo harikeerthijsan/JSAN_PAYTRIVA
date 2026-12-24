@@ -6,6 +6,19 @@ import { FormEvent, useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowLeft, CalendarDays, FileText, PencilLine, Send, RotateCcw, CircleCheck, CircleX, MessageSquareMore } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { RecurringPaymentPanel } from "@/components/recurring-payment-panel";
+import { LoadingState, toast, useToastState } from "@/components/toast";
+
+const COMMENT_REQUIRED = "Add a reason or comment before continuing.";
+const WORKFLOW_DONE: Record<string, string> = {
+  start_review: "Review started.",
+  send_approval: "Sent for approval.",
+  clarification: "Clarification requested.",
+  request_clarification: "Clarification requested.",
+  return: "Request returned to the requester.",
+  ap_reject: "Request rejected.",
+  reject: "Request rejected.",
+  approve: "Request approved.",
+};
 
 type RequestData = {
   id: string;
@@ -71,13 +84,14 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
 }) {
   const router = useRouter();
   const [item, setItem] = useState<RequestData | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [workflowComment, setWorkflowComment] = useState("");
-  const [workflowError, setWorkflowError] = useState("");
+  const [workflowError, setWorkflowError] = useToastState("error");
   const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState("");
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionBusy, setCorrectionBusy] = useState(false);
-  const [correctionError, setCorrectionError] = useState("");
+  const [correctionError, setCorrectionError] = useToastState("error");
   const [correctionReason, setCorrectionReason] = useState("");
   const [correctedAmount, setCorrectedAmount] = useState("");
   const [correctedCurrency, setCorrectedCurrency] = useState("");
@@ -105,16 +119,17 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
       }).catch((reason: unknown) => { if (active) setCorrectionError(reason instanceof Error ? reason.message : "Unable to load payment currencies."); });
     }
     return () => { active = false; };
-  }, [id, canCorrectPayment]);
+  }, [id, canCorrectPayment, setCorrectionError, setError]);
 
   if (error) return <div className="payment-page"><div className="payment-alert" role="alert">{error}</div><Link href="/payment-requests" className="payment-back"><ArrowLeft size={15} /> Payment requests</Link></div>;
-  if (!item) return <div className="payment-page"><p>Loading payment request…</p></div>;
+  if (!item) return <div className="payment-page"><LoadingState label="Loading payment request…" /></div>;
   async function performAction(action: string, requiresComment = false) {
     if (requiresComment && !workflowComment.trim()) {
-      setWorkflowError("Add a reason or comment before continuing.");
+      setWorkflowError(COMMENT_REQUIRED);
       return;
     }
     setWorkflowBusy(true);
+    setBusyAction(action);
     setWorkflowError("");
     try {
       const response = await fetch(`/api/payment-requests/${id}/workflow`, {
@@ -129,11 +144,13 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
       if (!refreshed.ok) throw new Error(updated.error ?? "Workflow was updated, but the request could not be refreshed.");
       setItem(updated);
       setWorkflowComment("");
+      toast.success(WORKFLOW_DONE[action] ?? "Payment request updated.");
       router.refresh();
     } catch (reason) {
       setWorkflowError(reason instanceof Error ? reason.message : "Unable to update the workflow.");
     } finally {
       setWorkflowBusy(false);
+      setBusyAction("");
     }
   }
   function openCorrectionForm() {
@@ -177,6 +194,7 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
       if (!refreshed.ok) throw new Error(updated.error ?? "Correction saved, but payment details could not be refreshed.");
       setItem(updated);
       setCorrectionOpen(false);
+      toast.success("Payment correction saved.");
     } catch (reason) {
       setCorrectionError(reason instanceof Error ? reason.message : "Payment correction could not be saved.");
     } finally { setCorrectionBusy(false); }
@@ -210,20 +228,20 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
         (canApprove && item.status === "PENDING_APPROVAL" && item.approvalAssignments.some((assignment) => assignment.approverId === currentUserId && !assignment.resolvedAt))) && (
         <section className="panel workflow-actions">
           <div className="panel-heading"><div><h2>{canReview ? "AP review" : "Approval decision"}</h2><p>{canReview ? "Validate the invoice details before forwarding or returning it." : "Review the validated invoice and record your decision."}</p></div></div>
-          <label className="payment-field"><span>Comment or reason</span><textarea value={workflowComment} onChange={(event) => setWorkflowComment(event.target.value)} maxLength={2000} rows={3} placeholder="Add review notes; required for return, clarification, or rejection." /></label>
+          <label className="payment-field"><span>Comment or reason</span><textarea value={workflowComment} aria-invalid={workflowError === COMMENT_REQUIRED || undefined} onChange={(event) => setWorkflowComment(event.target.value)} maxLength={2000} rows={3} placeholder="Add review notes; required for return, clarification, or rejection." /></label>
           {workflowError && <div className="payment-alert" role="alert">{workflowError}</div>}
           <div className="workflow-action-buttons">
-            {canReview && ["PENDING_REVIEW", "RETURNED"].includes(item.status) && <button className="button button-primary" disabled={workflowBusy} onClick={() => void performAction("start_review")}><PencilLine size={15} /> Start review</button>}
-            {canReview && item.status === "UNDER_REVIEW" && <button className="button button-primary" disabled={workflowBusy} onClick={() => void performAction("send_approval")}><Send size={15} /> Send for approval</button>}
+            {canReview && ["PENDING_REVIEW", "RETURNED"].includes(item.status) && <button className="button button-primary" disabled={workflowBusy} aria-busy={busyAction === "start_review"} onClick={() => void performAction("start_review")}><PencilLine size={15} /> Start review</button>}
+            {canReview && item.status === "UNDER_REVIEW" && <button className="button button-primary" disabled={workflowBusy} aria-busy={busyAction === "send_approval"} onClick={() => void performAction("send_approval")}><Send size={15} /> Send for approval</button>}
             {canReview && ["PENDING_REVIEW", "UNDER_REVIEW", "PENDING_APPROVAL", "RETURNED"].includes(item.status) && <>
-              <button className="button button-secondary" disabled={workflowBusy} onClick={() => void performAction("clarification", true)}><MessageSquareMore size={15} /> Request clarification</button>
-              <button className="button button-secondary" disabled={workflowBusy} onClick={() => void performAction("return", true)}><RotateCcw size={15} /> Return</button>
-              <button className="button button-danger" disabled={workflowBusy} onClick={() => void performAction("ap_reject", true)}><CircleX size={15} /> Reject</button>
+              <button className="button button-secondary" disabled={workflowBusy} aria-busy={busyAction === "clarification"} onClick={() => void performAction("clarification", true)}><MessageSquareMore size={15} /> Request clarification</button>
+              <button className="button button-secondary" disabled={workflowBusy} aria-busy={busyAction === "return"} onClick={() => void performAction("return", true)}><RotateCcw size={15} /> Return</button>
+              <button className="button button-danger" disabled={workflowBusy} aria-busy={busyAction === "ap_reject"} onClick={() => void performAction("ap_reject", true)}><CircleX size={15} /> Reject</button>
             </>}
             {canApprove && item.status === "PENDING_APPROVAL" && item.approvalAssignments.some((assignment) => assignment.approverId === currentUserId && !assignment.resolvedAt) && <>
-              <button className="button button-primary" disabled={workflowBusy} onClick={() => void performAction("approve")}><CircleCheck size={15} /> Approve</button>
-              <button className="button button-secondary" disabled={workflowBusy} onClick={() => void performAction("request_clarification", true)}><MessageSquareMore size={15} /> Request clarification</button>
-              <button className="button button-danger" disabled={workflowBusy} onClick={() => void performAction("reject", true)}><CircleX size={15} /> Reject</button>
+              <button className="button button-primary" disabled={workflowBusy} aria-busy={busyAction === "approve"} onClick={() => void performAction("approve")}><CircleCheck size={15} /> Approve</button>
+              <button className="button button-secondary" disabled={workflowBusy} aria-busy={busyAction === "request_clarification"} onClick={() => void performAction("request_clarification", true)}><MessageSquareMore size={15} /> Request clarification</button>
+              <button className="button button-danger" disabled={workflowBusy} aria-busy={busyAction === "reject"} onClick={() => void performAction("reject", true)}><CircleX size={15} /> Reject</button>
             </>}
           </div>
         </section>
@@ -286,7 +304,7 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
           <label className="payment-field"><span>Payment account *</span><input required maxLength={180} value={correctedAccount} onChange={(event) => setCorrectedAccount(event.target.value)} /></label>
           <label className="payment-field payment-wide-field"><span>Remarks</span><textarea maxLength={2000} rows={3} value={correctedRemarks} onChange={(event) => setCorrectedRemarks(event.target.value)} /></label>
           {correctionError && <div className="payment-alert payment-wide-field" role="alert">{correctionError}</div>}
-          <div className="payment-form-actions payment-wide-field"><button className="button button-primary" type="submit" disabled={correctionBusy}>{correctionBusy ? "Saving correction…" : "Save audited correction"}</button></div>
+          <div className="payment-form-actions payment-wide-field"><button className="button button-primary" type="submit" disabled={correctionBusy} aria-busy={correctionBusy}>{correctionBusy ? "Saving correction…" : "Save audited correction"}</button></div>
         </form>
       </section>}
       {canEdit && item.requestorId === currentUserId && <RecurringPaymentPanel requestId={item.id} />}

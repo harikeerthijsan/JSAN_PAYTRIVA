@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Download, RotateCw } from "lucide-react";
 import { CurrencySwitcher } from "@/components/currency-switcher";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type KpiValue = { usd: string; count: number };
 type Kpis = {
@@ -122,7 +123,7 @@ export function ManagementDashboard({ userName }: { userName: string }) {
   const [report, setReport] = useState<{ rows: Record<string, unknown>[]; extra: Record<string, unknown> } | null>(null);
   const [loading, setLoading] = useState(true);
   const [reportLoading, setReportLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [displayCurrency, setDisplayCurrency] = useState("USD");
 
   // Currencies that have a usable rate (USD base, plus any with a configured exchange rate).
@@ -159,7 +160,7 @@ export function ManagementDashboard({ userName }: { userName: string }) {
     } finally {
       setLoading(false);
     }
-  }, [qs]);
+  }, [qs, setError]);
 
   const loadReport = useCallback(async (tab: ReportTab) => {
     setReportLoading(true);
@@ -239,7 +240,7 @@ export function ManagementDashboard({ userName }: { userName: string }) {
       </section>
 
       {error && <div className="payment-alert" role="alert">{error}</div>}
-      {loading && <p>Loading dashboard…</p>}
+      {loading && <LoadingState label="Loading dashboard…" />}
 
       {!loading && kpis && (
         <>
@@ -294,7 +295,7 @@ export function ManagementDashboard({ userName }: { userName: string }) {
                 {["csv", "xlsx", "pdf"].map((format) => <a key={format} className="button button-secondary button-small" href={exportHref(format)}><Download size={13} /> {format.toUpperCase()}</a>)}
               </div>
             </div>
-            {reportLoading && <p>Loading report…</p>}
+            {reportLoading && <LoadingState label="Loading report…" />}
             {!reportLoading && report && (
               <div className="report-table-wrap">
                 {reportTab === "overdue" && <p className="calendar-note">{String(report.extra.count ?? 0)} overdue invoices · {money(String(report.extra.totalUsd ?? "0"))}</p>}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, UploadCloud } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { LoadingState, toast, useToastState } from "@/components/toast";
 
 type RequestData = {
   id: string;
@@ -29,7 +30,7 @@ export function PaymentConfirmationForm({ id }: { id: string }) {
   const [account, setAccount] = useState("");
   const [remarks, setRemarks] = useState("");
   const [proof, setProof] = useState<File | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -56,7 +57,7 @@ export function PaymentConfirmationForm({ id }: { id: string }) {
     }
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [id]);
+  }, [id, setError]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,6 +77,7 @@ export function PaymentConfirmationForm({ id }: { id: string }) {
       const response = await fetch(`/api/ap/payments/${id}/confirm`, { method: "POST", body: form });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Payment could not be confirmed.");
+      toast.success("Payment recorded.");
       router.push(`/payment-requests/${id}`);
       router.refresh();
     } catch (reason) {
@@ -84,7 +86,7 @@ export function PaymentConfirmationForm({ id }: { id: string }) {
   }
 
   if (error && !item) return <div className="payment-page"><div className="payment-alert" role="alert">{error}</div><Link className="payment-back" href="/workspace/payables/payments"><ArrowLeft size={15} /> Payment queue</Link></div>;
-  if (!item) return <div className="payment-page"><p>Loading payment confirmation…</p></div>;
+  if (!item) return <div className="payment-page"><LoadingState label="Loading payment confirmation…" /></div>;
   if (item.status !== "APPROVED") return <div className="payment-page"><div className="payment-alert" role="alert">Only approved and unpaid invoices can be confirmed as paid.</div><Link className="payment-back" href={`/payment-requests/${id}`}><ArrowLeft size={15} /> Transaction details</Link></div>;
 
   return (
@@ -106,7 +108,7 @@ export function PaymentConfirmationForm({ id }: { id: string }) {
           <label className="payment-field payment-wide-field"><span>Payment proof (PDF, JPG, PNG) *</span><input required type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(event) => setProof(event.target.files?.[0] ?? null)} />{proof && <small>{proof.name} · {(proof.size / 1024 / 1024).toFixed(2)} MB</small>}</label>
           <label className="payment-field payment-wide-field"><span>Additional remarks</span><textarea rows={3} maxLength={2000} value={remarks} onChange={(event) => setRemarks(event.target.value)} /></label>
         </div>
-        <div className="payment-form-actions"><button className="button button-primary" type="submit" disabled={busy}><UploadCloud size={15} /> {busy ? "Recording payment…" : "Confirm payment recorded"}</button></div>
+        <div className="payment-form-actions"><button className="button button-primary" type="submit" disabled={busy} aria-busy={busy}><UploadCloud size={15} /> {busy ? "Recording payment…" : "Confirm payment recorded"}</button></div>
       </form>
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, Clock3, RotateCw } from "lucide-react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type CalendarItem = {
   id: string;
@@ -33,7 +34,7 @@ export function APPaymentCalendar({ initialView = "all" }: { initialView?: strin
   const [vendor, setVendor] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
 
   const params = useMemo(() => {
@@ -55,7 +56,7 @@ export function APPaymentCalendar({ initialView = "all" }: { initialView?: strin
       if (masterResponse.ok) setProjects((await masterResponse.json()).projects);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load payment calendar."); }
     finally { setLoading(false); }
-  }, [params]);
+  }, [params, setError]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
@@ -88,7 +89,7 @@ export function APPaymentCalendar({ initialView = "all" }: { initialView?: strin
         <label className="payment-field"><span>Payment date to</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
       </section>
       {error && <div className="payment-alert" role="alert">{error}</div>}
-      {loading && <p>Loading payment calendar…</p>}
+      {loading && <LoadingState label="Loading payment calendar…" />}
       {!loading && !filtered.length && <section className="panel payment-empty">No payments match this calendar view.</section>}
       {Object.entries(grouped).sort(([left], [right]) => left.localeCompare(right)).map(([date, group]) => <section className="panel calendar-day" key={date}>
         <div className="calendar-day-heading"><CalendarDays size={17} /><div><h2>{date === "Unscheduled" ? "Not scheduled" : new Date(`${date}T00:00:00.000Z`).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })}</h2><p>{group.length} transaction{group.length === 1 ? "" : "s"}</p></div></div>

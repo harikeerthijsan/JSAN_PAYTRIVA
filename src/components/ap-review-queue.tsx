@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, CalendarDays, ClipboardCheck, RefreshCw } from "lucide-react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type ReviewItem = {
   id: string;
@@ -24,7 +25,7 @@ export function APReviewQueue({ initialStatus = "" }: { initialStatus?: string }
   const [readyForPayment, setReadyForPayment] = useState<ReviewItem[]>([]);
   const [readyCount, setReadyCount] = useState(0);
   const [status, setStatus] = useState(initialStatus);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -41,7 +42,7 @@ export function APReviewQueue({ initialStatus = "" }: { initialStatus?: string }
     } finally {
       setLoading(false);
     }
-  }, [status]);
+  }, [status, setError]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
@@ -61,7 +62,7 @@ export function APReviewQueue({ initialStatus = "" }: { initialStatus?: string }
       </div>
       {error && <div className="payment-alert" role="alert">{error}</div>}
       <section className="panel payment-list-panel">
-        <div className="panel-heading"><div><h2>Submitted requests</h2><p>{loading ? "Loading…" : `${items.length} requests in the AP queue`}</p></div></div>
+        <div className="panel-heading"><div><h2>Submitted requests</h2><p>{loading ? <LoadingState inline label="Loading…" /> : `${items.length} requests in the AP queue`}</p></div></div>
         <div className="payment-table-wrap"><table className="payment-table"><thead><tr>
           <th>Transaction</th><th>Vendor / invoice</th><th>Project</th><th>Invoice value</th><th>USD value</th><th>Due date</th><th>Requestor</th><th>Status</th><th />
         </tr></thead><tbody>

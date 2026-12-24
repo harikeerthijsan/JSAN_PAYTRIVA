@@ -7,6 +7,7 @@ import { ArrowLeft, FileText, Plus, Save, Send, Sparkles, Trash2, UploadCloud } 
 import { addDecimalValues, formatDecimal, multiplyToFixed } from "@/lib/payment-decimal";
 import { useConfirm } from "@/components/confirm-dialog";
 import { normalizeVendorName } from "@/lib/vendor-names";
+import { LoadingState, toast, useToastState } from "@/components/toast";
 
 type VendorOption = { key: string; name: string; uses: number };
 
@@ -46,7 +47,8 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useToastState("error");
+  const [savingAs, setSavingAs] = useState<"draft" | "submit" | "">("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savedValues, setSavedValues] = useState<FormValues>(emptyValues);
@@ -96,7 +98,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     }
     void load();
     return () => { active = false; };
-  }, [requestId]);
+  }, [requestId, setMessage]);
 
   // Ask the server for the rate on the invoice date (it fetches the Frankfurter rate when none is saved yet).
   const rateDateValid = !values.invoiceDate || /^\d{4}-\d{2}-\d{2}$/.test(values.invoiceDate);
@@ -251,6 +253,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   async function save(event: { preventDefault(): void }, action: "draft" | "submit") {
     event.preventDefault();
     setBusy(true);
+    setSavingAs(action);
     setMessage("");
     setErrors({});
     try {
@@ -300,6 +303,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
       }
       leavingRef.current = true;
       setSavedValues(values);
+      toast.success(action === "draft" ? "Draft saved." : "Payment request submitted.");
       router.push(`/payment-requests/${id}`);
       router.refresh();
     } catch (reason) {
@@ -337,7 +341,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     );
   }
 
-  if (loading) return <div className="payment-page"><p>Loading payment request…</p></div>;
+  if (loading) return <div className="payment-page"><LoadingState label="Loading payment request…" /></div>;
   return (
     <div className="payment-page">
       {confirmDialog}
@@ -395,7 +399,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
           {readerEnabled && invoiceFile && /\.(pdf|jpe?g)$/i.test(invoiceFile.name) && (
             <div className="invoice-reader-bar">
               <span><Sparkles size={15} /> Fill the empty fields above from <strong>{invoiceFile.name}</strong>?</span>
-              <button className="button button-secondary" type="button" disabled={reading || busy} onClick={() => void fillFromInvoice(invoiceFile)}>{reading ? "Reading invoice…" : "Fill from invoice"}</button>
+              <button className="button button-secondary" type="button" disabled={reading || busy} onClick={() => void fillFromInvoice(invoiceFile)} aria-busy={reading}>{reading ? "Reading invoice…" : "Fill from invoice"}</button>
             </div>
           )}
           {readerMessage && <p className="invoice-reader-message" role="status">{readerMessage}</p>}
@@ -417,7 +421,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
             {attachmentFiles.map((file, index) => <div className="payment-file-item" key={`${file.name}-${index}`}><FileText size={17} /><span><strong>{file.name}</strong><small>Selected attachment · {(file.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setAttachmentFiles((current) => current.filter((_, currentIndex) => currentIndex !== index))}><Trash2 size={16} /></button></div>)}
           </div>
         </section>
-        <div className="payment-form-actions"><Link className="button button-secondary" href="/payment-requests" onClick={(event) => void leaveForm(event, "/payment-requests")}>Cancel</Link><button className="button button-secondary" type="button" disabled={busy} onClick={() => void save({ preventDefault() {} }, "draft")}><Save size={16} /> Save draft</button><button className="button button-primary" type="submit" disabled={busy}><Send size={15} /> {busy ? "Saving…" : "Submit request"}</button></div>
+        <div className="payment-form-actions"><Link className="button button-secondary" href="/payment-requests" onClick={(event) => void leaveForm(event, "/payment-requests")}>Cancel</Link><button className="button button-secondary" type="button" disabled={busy} aria-busy={busy && savingAs === "draft"} onClick={() => void save({ preventDefault() {} }, "draft")}><Save size={16} /> Save draft</button><button className="button button-primary" type="submit" disabled={busy} aria-busy={busy && savingAs === "submit"}><Send size={15} /> {busy && savingAs === "submit" ? "Submitting…" : "Submit request"}</button></div>
       </form>
     </div>
   );

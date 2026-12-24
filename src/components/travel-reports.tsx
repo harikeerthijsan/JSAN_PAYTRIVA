@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Download } from "lucide-react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type ReportColumn = { key: string; label: string };
 type ReportResult = {
@@ -47,7 +48,7 @@ export function TravelReports({ canFinance }: { canFinance: boolean }) {
   const [applied, setApplied] = useState<Filters>(EMPTY);
   const [result, setResult] = useState<ReportResult | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
 
   const load = useCallback(async (reportType: string, query: string) => {
     setLoading(true);
@@ -63,7 +64,7 @@ export function TravelReports({ canFinance }: { canFinance: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void load(type, toQuery(applied)); }, 0);
@@ -119,7 +120,7 @@ export function TravelReports({ canFinance }: { canFinance: boolean }) {
           <div><h2>{result?.title ?? REPORT_TYPES.find((report) => report.value === type)?.label}</h2><p>{result ? `Date basis: ${result.dateBasis} · Currency: ${result.currency}` : " "}</p></div>
           <button className="button button-secondary" type="button" onClick={exportXlsx} disabled={loading || !result}><Download size={15} /> Export XLSX</button>
         </div>
-        {loading ? <div className="table-empty">Loading report…</div> : error ? <div className="payment-alert" role="alert">{error}</div> : result ? (
+        {loading ? <div className="table-empty"><LoadingState label="Loading report…" /></div> : error ? <div className="payment-alert" role="alert">{error}</div> : result ? (
           <>
             <div className="table-responsive">
               <table className="data-table travel-table">

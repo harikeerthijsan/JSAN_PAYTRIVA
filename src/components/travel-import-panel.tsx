@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
+import { toast, useToastState } from "@/components/toast";
 
 type ImportRow = {
   sourceRowNumber: number;
@@ -21,7 +22,7 @@ export function TravelImportPanel({ onImported }: { onImported: () => void }) {
   const [open, setOpen] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   function downloadTemplate() {
@@ -61,6 +62,7 @@ export function TravelImportPanel({ onImported }: { onImported: () => void }) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Unable to confirm the import.");
       setBatch(data.batch);
+      toast.success("Import complete. The bookings were created.");
       onImported();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to confirm the import.");
@@ -78,7 +80,7 @@ export function TravelImportPanel({ onImported }: { onImported: () => void }) {
         <div className="travel-import-body">
           <div className="travel-import-actions">
             <button className="button button-secondary" type="button" onClick={downloadTemplate}><Download size={14} /> Download template</button>
-            <label className="button button-secondary"><Upload size={14} /> {busy ? "Working…" : "Upload workbook"}<input ref={inputRef} type="file" hidden accept=".xlsx" onChange={(event) => void upload(event.target.files?.[0] ?? null)} /></label>
+            <label className="button button-secondary" aria-busy={busy}><Upload size={14} /> {busy ? "Checking the file…" : "Upload workbook"}<input ref={inputRef} type="file" hidden accept=".xlsx" onChange={(event) => void upload(event.target.files?.[0] ?? null)} /></label>
           </div>
           {error && <div className="payment-alert" role="alert">{error}</div>}
           {batch && (
@@ -116,7 +118,7 @@ export function TravelImportPanel({ onImported }: { onImported: () => void }) {
               {batch.status === "PREVIEW" && (
                 <div className="travel-step-actions">
                   <a className="table-action" href={`/api/travel/imports/${batch.id}`} target="_blank" rel="noopener noreferrer">View raw batch</a>
-                  <button className="button button-primary" type="button" disabled={busy || batch.validCount + batch.duplicateCount === 0} onClick={() => void confirm()}>Confirm import ({batch.validCount + batch.duplicateCount} rows)</button>
+                  <button className="button button-primary" type="button" disabled={busy || batch.validCount + batch.duplicateCount === 0} aria-busy={busy} onClick={() => void confirm()}>Confirm import ({batch.validCount + batch.duplicateCount} rows)</button>
                 </div>
               )}
             </div>

@@ -9,6 +9,7 @@ import { ExpenseClaimCard } from "@/components/expense-claims";
 const TravelImportPanel = dynamic(() => import("@/components/travel-import-panel").then((module) => module.TravelImportPanel));
 import { BookingTypeSelect, ExpenseTypeSelect, TravelFieldSuggestions } from "@/components/travel-field-options";
 import { APPROVAL_DOCUMENT_KINDS, TRAVEL_BILL_TYPES, TRAVEL_PAYMENT_SOURCES, approvalDocumentKind, calculateNights, countTravelers, evaluateFinalization, formatTravelAmountUnits, isStayType, isTicketType, splitTravelAmount, travelAmountUnits } from "@/lib/travel-rules";
+import { LoadingState, toast, useToastState } from "@/components/toast";
 
 
 type ListItem = {
@@ -140,7 +141,7 @@ export function TravelBookings({ canDraft, canImport = false, initialStatus = ""
   const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [typeFilter, setTypeFilter] = useState(initialType);
-  const [listError, setListError] = useState("");
+  const [listError, setListError] = useToastState("error");
   const [listLoading, setListLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [booking, setBooking] = useState<BookingState | null>(null);
@@ -164,7 +165,7 @@ export function TravelBookings({ canDraft, canImport = false, initialStatus = ""
     } finally {
       setListLoading(false);
     }
-  }, [page, search, statusFilter, typeFilter]);
+  }, [page, search, statusFilter, typeFilter, setListError]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void loadList(); }, 250);
@@ -185,6 +186,8 @@ export function TravelBookings({ canDraft, canImport = false, initialStatus = ""
     if (!initialOpenId || openedFromLink.current) return;
     openedFromLink.current = true;
     void openBooking(initialOpenId);
+    // Runs once for the ?open= link; openBooking only uses stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialOpenId]);
 
   async function createBooking() {
@@ -229,7 +232,7 @@ export function TravelBookings({ canDraft, canImport = false, initialStatus = ""
     <div className="panel travel-panel">
       <div className="table-heading">
         <div><h2>Supplier reservation bookings</h2><p>Resume a draft, finalize, copy, or cancel. Drafts stay editable; finalized and cancelled bookings are read-only.</p></div>
-        {canDraft && <button className="button button-primary" type="button" disabled={creating} onClick={() => void createBooking()}><Plus size={15} /> {creating ? "Creating…" : "New booking"}</button>}
+        {canDraft && <button className="button button-primary" type="button" disabled={creating} onClick={() => void createBooking()} aria-busy={creating}><Plus size={15} /> {creating ? "Creating…" : "New booking"}</button>}
       </div>
       <div className="travel-list-toolbar">
         <input className="travel-search" type="search" placeholder="Search supplier, booking #, reference…" value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} />
@@ -244,7 +247,7 @@ export function TravelBookings({ canDraft, canImport = false, initialStatus = ""
           <thead><tr><th>Booking #</th><th>Supplier</th><th>Type</th><th>Booking date</th><th>Travelers</th><th>Status</th><th className="travel-actions-cell">Actions</th></tr></thead>
           <tbody>
             {listLoading ? (
-              <tr><td colSpan={7} className="table-empty">Loading travel bookings…</td></tr>
+              <tr><td colSpan={7} className="table-empty"><LoadingState label="Loading travel bookings…" /></td></tr>
             ) : list.length === 0 ? (
               <tr><td colSpan={7} className="table-empty"><strong>No travel bookings found</strong><span>{canDraft ? "Create a new booking or adjust your filters." : "You have no travel bookings."}</span></td></tr>
             ) : (
@@ -313,8 +316,8 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
   const [state, setState] = useState<BookingState>(initial);
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState<SaveStatus>("idle");
-  const [error, setError] = useState("");
-  const [actionError, setActionError] = useState("");
+  const [error, setError] = useToastState("error");
+  const [actionError, setActionError] = useToastState("error");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [reviewed, setReviewed] = useState(false);
@@ -337,6 +340,9 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
     { ...state, amount: state.amount, currencyCode: currency, hasApprovalDocument: approvalDocuments.length > 0 },
     expenses,
   );
+  // Fields that stop finalizing are outlined in red once the person has tried to finalize.
+  const blocked = new Set(reviewed && isDraft ? validation.blockers.map((finding) => finding.code) : []);
+  const invalid = (...codes: string[]) => codes.some((code) => blocked.has(code)) || undefined;
 
   const stateRef = useRef(state);
   const saveRef = useRef<Promise<boolean> | null>(null);
@@ -413,7 +419,7 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
       if (!await pending) return false;
     }
     return !conflictRef.current;
-  }, []);
+  }, [setError]);
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
   function editBooking(next: BookingState) {
@@ -488,13 +494,18 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
       setStatus("idle");
       setError("");
     } else setActionError(data.error ?? "Unable to reload.");
-  }, []);
+  }, [setActionError, setError]);
 
   async function finalize(addAnother = false) {
     if (submitting) return;
     setReviewed(true);
     setActionError("");
-    if (validation.blockers.length) return;
+    if (validation.blockers.length) {
+      toast.error(validation.blockers.length === 1 ? validation.blockers[0].message : `Please complete the ${validation.blockers.length} items highlighted in red before finalizing.`);
+      // After the red outlines render, bring the first one into view.
+      requestAnimationFrame(() => document.querySelector(".travel-editor [aria-invalid='true'], .travel-editor .field-error")?.scrollIntoView({ block: "center", behavior: "smooth" }));
+      return;
+    }
     setSubmitting(true);
     try {
       if (!await flush()) return;
@@ -509,6 +520,7 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
       }
       stateRef.current = toBookingState(data);
       setState(stateRef.current);
+      toast.success(`Booking ${stateRef.current.bookingNumber ?? ""} finalized.`.replace("  ", " "));
       if (addAnother) onAddAnother();
       else if (data.warnings?.length) setActionError(data.warnings.map((finding: RuleFinding) => finding.message).join(" "));
     } catch {
@@ -540,6 +552,7 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
     setActionError("");
     const failure = await uploadEvidence(approvalDocumentKind(stateRef.current.billType), "", file);
     if (failure) setActionError(failure);
+    else toast.success("Approval PDF uploaded.");
   }
 
   async function removeEvidence(documentId: string) {
@@ -556,6 +569,7 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
     if (!response.ok) { setActionError(data.error ?? "Unable to remove evidence."); return; }
     stateRef.current = { ...stateRef.current, documents: stateRef.current.documents.filter((document) => document.id !== documentId) };
     setState(stateRef.current);
+    toast.success("File removed.");
   }
 
   async function submitCancel() {
@@ -566,6 +580,7 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
     setCancelOpen(false);
     stateRef.current = toBookingState(data);
     setState(stateRef.current);
+    toast.success("Booking cancelled.");
   }
 
   async function copyThis() {
@@ -573,6 +588,7 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
     const response = await fetch(`/api/travel/bookings/${stateRef.current.id}/copy`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const data = await response.json();
     if (!response.ok) { setActionError(data.error ?? "Unable to copy."); return; }
+    toast.success("Copied into a new draft.");
     onOpen(data.id);
   }
 
@@ -600,14 +616,14 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
           <h2>Booking details</h2>
           {!readOnly && <p className="travel-muted"><span className="travel-required">*</span> Required to finalize.</p>}
           <div className="payment-field-grid">
-            <BookingTypeSelect value={state.bookingType} readOnly={readOnly} onChange={(value) => {
+            <BookingTypeSelect value={state.bookingType} readOnly={readOnly} invalid={invalid("bookingType")} onChange={(value) => {
               const current = stateRef.current;
               editBooking({ ...current, bookingType: value, expenses: current.singleProjectEntry ? current.expenses.map((row) => ({ ...row, expenseType: "" })) : current.expenses });
             }} />
-            <label className="payment-field"><span>Supplier name <span className="travel-required" aria-hidden="true">*</span></span><input required type="text" value={state.supplierName} readOnly={readOnly} onChange={(event) => setField("supplierName", event.target.value)} /></label>
-            <label className="payment-field"><span>Booking date <span className="travel-required" aria-hidden="true">*</span></span><input required type="date" value={state.bookingDate} readOnly={readOnly} onChange={(event) => setField("bookingDate", event.target.value)} />{state.month && <small>Month: {state.month}</small>}</label>
+            <label className="payment-field"><span>Supplier name <span className="travel-required" aria-hidden="true">*</span></span><input required type="text" value={state.supplierName} readOnly={readOnly} aria-invalid={invalid("supplierName")} onChange={(event) => setField("supplierName", event.target.value)} /></label>
+            <label className="payment-field"><span>Booking date <span className="travel-required" aria-hidden="true">*</span></span><input required type="date" value={state.bookingDate} readOnly={readOnly} aria-invalid={invalid("bookingDate")} onChange={(event) => setField("bookingDate", event.target.value)} />{state.month && <small>Month: {state.month}</small>}</label>
             {(isHotel || state.checkInDate || state.checkOutDate) && <label className="payment-field"><span>Check-in</span><input type="date" value={state.checkInDate} readOnly={readOnly} onChange={(event) => setField("checkInDate", event.target.value)} /></label>}
-            {(isHotel || state.checkInDate || state.checkOutDate) && <label className="payment-field"><span>Check-out</span><input type="date" value={state.checkOutDate} readOnly={readOnly} onChange={(event) => setField("checkOutDate", event.target.value)} />{isHotel && nights !== null && <small>{reversed ? "Check-out is before check-in" : `${nights} night(s)`}</small>}</label>}
+            {(isHotel || state.checkInDate || state.checkOutDate) && <label className="payment-field"><span>Check-out</span><input type="date" value={state.checkOutDate} readOnly={readOnly} aria-invalid={invalid("dates")} onChange={(event) => setField("checkOutDate", event.target.value)} />{isHotel && nights !== null && <small>{reversed ? "Check-out is before check-in" : `${nights} night(s)`}</small>}</label>}
             {isHotel && <ReservationQuantity label="Rooms" value={state.roomCount} readOnly={readOnly} onChange={(value) => setField("roomCount", value)} />}
             {hasTickets && <ReservationQuantity label="Tickets" value={state.ticketCount} readOnly={readOnly} onChange={(value) => setField("ticketCount", value)} />}
           </div>
@@ -619,31 +635,31 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
           {state.singleProjectEntry && (
             <>
               <div>
-                <LookupSelect kind="employee" label={isHotel ? "Add guests" : "Add travelers"} valueId="" valueLabel={null} readOnly={readOnly} onSelect={selectTraveler} excludedIds={state.expenses.map((row) => row.travelerUserId)} />
+                <LookupSelect kind="employee" label={isHotel ? "Add guests" : "Add travelers"} invalid={invalid("expenses")} valueId="" valueLabel={null} readOnly={readOnly} onSelect={selectTraveler} excludedIds={state.expenses.map((row) => row.travelerUserId)} />
                 <ul className="travel-selected-people">
                   {state.expenses.filter((row) => row.travelerUserId).map((row) => (
                     <li key={row.id}>{row.travelerName ?? row.travelerUserId}{!readOnly && <button type="button" className="icon-button" aria-label={`Remove ${row.travelerName ?? "traveler"}`} onClick={() => removeTraveler(row.id)}><XCircle size={14} /></button>}</li>
                   ))}
                 </ul>
               </div>
-              <LookupSelect kind="project" label="Project" required valueId={project?.projectId ?? ""} valueLabel={project?.projectName ? [project.projectCode, project.projectName].filter(Boolean).join(" · ") : null} readOnly={readOnly} onSelect={selectProject} />
+              <LookupSelect kind="project" label="Project" required invalid={invalid("project")} valueId={project?.projectId ?? ""} valueLabel={project?.projectName ? [project.projectCode, project.projectName].filter(Boolean).join(" · ") : null} readOnly={readOnly} onSelect={selectProject} />
             </>
           )}
           <label className="payment-field">
             <span>Supplier booking total {state.singleProjectEntry && <span className="travel-required" aria-hidden="true">*</span>}</span>
-            <input required={state.singleProjectEntry} type="text" inputMode="decimal" value={state.amount} readOnly={readOnly} aria-invalid={Boolean(state.amount && total === null)} onChange={(event) => setField("amount", event.target.value)} />
+            <input required={state.singleProjectEntry} type="text" inputMode="decimal" value={state.amount} readOnly={readOnly} aria-invalid={Boolean(state.amount && total === null) || invalid("amount", "allocation")} onChange={(event) => setField("amount", event.target.value)} />
             {state.amount && total === null && <small className="travel-required">Enter a valid amount with up to 6 decimal places.</small>}
           </label>
           <label className="payment-field">
             <span>Currency {state.singleProjectEntry && <span className="travel-required" aria-hidden="true">*</span>}</span>
-            <input required={state.singleProjectEntry} type="text" list={readOnly ? undefined : "travel-currency-options"} autoComplete="off" maxLength={3} value={state.currencyCode} readOnly={readOnly} onChange={(event) => setField("currencyCode", event.target.value)} placeholder="USD / EUR / GBP" />
+            <input required={state.singleProjectEntry} type="text" list={readOnly ? undefined : "travel-currency-options"} autoComplete="off" maxLength={3} value={state.currencyCode} readOnly={readOnly} aria-invalid={invalid("currency")} onChange={(event) => setField("currencyCode", event.target.value)} placeholder="USD / EUR / GBP" />
           </label>
         </div>
         {state.singleProjectEntry ? (
           !readOnly && <button className="button button-secondary" type="button" onClick={splitProjects}>Split across projects</button>
         ) : (
           <>
-            <ExpenseRows state={state} readOnly={readOnly} addRow={addRow} removeRow={removeRow} updateRow={updateRow} />
+            <ExpenseRows state={state} readOnly={readOnly} blocked={blocked} addRow={addRow} removeRow={removeRow} updateRow={updateRow} />
             {remaining !== null && <p className={remaining < BigInt(0) ? "travel-required" : "travel-muted"}>
               {remaining < BigInt(0) ? "Overallocated" : "Left to allocate"} {formatTravelAmountUnits(remaining < BigInt(0) ? -remaining : remaining)} {currency}
             </p>}
@@ -656,24 +672,24 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
         <div className="payment-field-grid">
           <label className="payment-field">
             <span>Bill type <span className="travel-required" aria-hidden="true">*</span></span>
-            <select required value={state.billType} disabled={readOnly} onChange={(event) => setField("billType", event.target.value)}>
+            <select required value={state.billType} disabled={readOnly} aria-invalid={invalid("billType")} onChange={(event) => setField("billType", event.target.value)}>
               <option value="">Select internal or external</option>
               {TRAVEL_BILL_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
           <label className="payment-field">
             <span>Payment source <span className="travel-required" aria-hidden="true">*</span></span>
-            <select required value={state.paymentSource} disabled={readOnly} onChange={(event) => setField("paymentSource", event.target.value)}>
+            <select required value={state.paymentSource} disabled={readOnly} aria-invalid={invalid("paymentSource")} onChange={(event) => setField("paymentSource", event.target.value)}>
               <option value="">Select Pleo or third party</option>
               {TRAVEL_PAYMENT_SOURCES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
           <label className="payment-field">
             <span>Approved by <span className="travel-required" aria-hidden="true">*</span></span>
-            <input required type="text" maxLength={160} placeholder="Name of the person who approved" value={state.approvedByName} readOnly={readOnly} onChange={(event) => setField("approvedByName", event.target.value)} />
+            <input required type="text" maxLength={160} placeholder="Name of the person who approved" value={state.approvedByName} readOnly={readOnly} aria-invalid={invalid("approvedByName")} onChange={(event) => setField("approvedByName", event.target.value)} />
           </label>
         </div>
-        <ApprovalUpload documents={approvalDocuments} readOnly={readOnly} onUpload={uploadApproval} onRemove={removeEvidence} />
+        <ApprovalUpload documents={approvalDocuments} readOnly={readOnly} missing={Boolean(invalid("approvalDocument"))} onUpload={uploadApproval} onRemove={removeEvidence} />
       </section>
 
       <details className="travel-advanced">
@@ -708,7 +724,7 @@ function BookingEditor({ initial, canDraft, onBack, onOpen, onAddAnother }: { in
         <div className="travel-step-actions travel-review-actions">
           {isDraft && canDraft && <>
             <button className="button button-secondary" type="button" disabled={submitting} onClick={() => void flush()}>Save draft</button>
-            <button className="button button-primary" type="button" disabled={submitting} onClick={() => void finalize()}><Check size={15} /> Finalize booking</button>
+            <button className="button button-primary" type="button" disabled={submitting} aria-busy={submitting} onClick={() => void finalize()}><Check size={15} /> {submitting ? "Finalizing…" : "Finalize booking"}</button>
             <button className="button button-secondary" type="button" disabled={submitting} onClick={() => void finalize(true)}>Finalize &amp; add another</button>
           </>}
           {canDraft && <button className="button button-secondary" type="button" disabled={submitting} onClick={() => void copyThis()}><Copy size={14} /> Duplicate</button>}
@@ -740,12 +756,12 @@ function ReservationQuantity({ label, value, readOnly, onChange }: { label: stri
   );
 }
 
-function ExpenseRows({ state, readOnly, addRow, removeRow, updateRow }: { state: BookingState; readOnly: boolean; addRow: () => void; removeRow: (id: string) => void; updateRow: (id: string, patch: Partial<ExpenseRow>) => void }) {
+function ExpenseRows({ state, readOnly, blocked, addRow, removeRow, updateRow }: { state: BookingState; readOnly: boolean; blocked: Set<string>; addRow: () => void; removeRow: (id: string) => void; updateRow: (id: string, patch: Partial<ExpenseRow>) => void }) {
   return (
     <div className="travel-subsection">
       <div className="travel-section-head"><h3>Traveler expenses</h3>{!readOnly && <button className="button button-secondary" type="button" onClick={addRow}><Plus size={14} /> Add traveler row</button>}</div>
       {state.expenses.length === 0 ? (
-        <p className="travel-muted">No traveler rows yet.</p>
+        <p className={blocked.has("expenses") ? "field-error" : "travel-muted"}>No traveler rows yet.{blocked.has("expenses") ? " Add at least one traveler to finalize." : ""}</p>
       ) : (
         <div className="travel-rows">
           {state.expenses.map((row, index) => (
@@ -754,9 +770,9 @@ function ExpenseRows({ state, readOnly, addRow, removeRow, updateRow }: { state:
               <div className="travel-row-grid">
                 <LookupSelect kind="employee" label="Traveler (employee)" readOnly={readOnly} valueId={row.travelerUserId} valueLabel={row.travelerName} onSelect={(item) => updateRow(row.id, { travelerUserId: item?.id ?? "", travelerName: item?.label ?? null })} />
                 <LookupSelect kind="project" label="Project" readOnly={readOnly} valueId={row.projectId} valueLabel={row.projectName ? (row.projectCode ? `${row.projectCode} — ${row.projectName}` : row.projectName) : null} onSelect={(item) => updateRow(row.id, { projectId: item?.id ?? "", projectName: item?.name ?? null, projectCode: item?.code ?? null })} />
-                <ExpenseTypeSelect value={row.expenseType} readOnly={readOnly} onChange={(value) => updateRow(row.id, { expenseType: value })} />
+                <ExpenseTypeSelect value={row.expenseType} readOnly={readOnly} invalid={blocked.has(`expense.${index}.expenseType`)} onChange={(value) => updateRow(row.id, { expenseType: value })} />
                 <label className="payment-field"><span>Currency <span className="travel-required" aria-hidden="true">*</span></span><input required type="text" list={readOnly ? undefined : "travel-currency-options"} autoComplete="off" maxLength={3} value={row.currencyCode} readOnly={readOnly} onChange={(event) => updateRow(row.id, { currencyCode: event.target.value })} /></label>
-                <label className="payment-field"><span>Amount (local) <span className="travel-required" aria-hidden="true">*</span></span><input required type="text" inputMode="decimal" value={row.amountLocal} readOnly={readOnly} onChange={(event) => updateRow(row.id, { amountLocal: event.target.value })} /></label>
+                <label className="payment-field"><span>Amount (local) <span className="travel-required" aria-hidden="true">*</span></span><input required type="text" inputMode="decimal" aria-invalid={blocked.has(`expense.${index}.amount`) || blocked.has("allocation") || undefined} value={row.amountLocal} readOnly={readOnly} onChange={(event) => updateRow(row.id, { amountLocal: event.target.value })} /></label>
                 <label className="payment-field"><span>Amount (USD)</span><input type="text" inputMode="decimal" value={row.amountUsd} readOnly={readOnly} onChange={(event) => updateRow(row.id, { amountUsd: event.target.value })} /></label>
               </div>
             </div>
@@ -767,9 +783,9 @@ function ExpenseRows({ state, readOnly, addRow, removeRow, updateRow }: { state:
   );
 }
 
-function ApprovalUpload({ documents, readOnly, onUpload, onRemove }: { documents: TravelDocument[]; readOnly: boolean; onUpload: (file: File) => Promise<void>; onRemove: (id: string) => Promise<void> }) {
+function ApprovalUpload({ documents, readOnly, missing = false, onUpload, onRemove }: { documents: TravelDocument[]; readOnly: boolean; missing?: boolean; onUpload: (file: File) => Promise<void>; onRemove: (id: string) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   async function onFile(file: File | null) {
@@ -801,11 +817,11 @@ function ApprovalUpload({ documents, readOnly, onUpload, onRemove }: { documents
           ))}
         </div>
       ) : (
-        <p className="travel-muted">No approval document uploaded.</p>
+        missing ? <p className="field-error">Upload the approval PDF. It is required to finalize.</p> : <p className="travel-muted">No approval document uploaded.</p>
       )}
       {!readOnly && (
         <div className="travel-evidence-upload">
-          <label className="button button-secondary"><Upload size={14} /> {busy ? "Uploading…" : documents.length ? "Upload another PDF" : "Upload approval PDF"}<input ref={inputRef} type="file" hidden accept=".pdf,application/pdf" onChange={(event) => void onFile(event.target.files?.[0] ?? null)} /></label>
+          <label className="button button-secondary" aria-busy={busy}><Upload size={14} /> {busy ? "Uploading…" : documents.length ? "Upload another PDF" : "Upload approval PDF"}<input ref={inputRef} type="file" hidden accept=".pdf,application/pdf" onChange={(event) => void onFile(event.target.files?.[0] ?? null)} /></label>
         </div>
       )}
       {error && <p className="travel-required" role="alert">{error}</p>}
@@ -852,7 +868,7 @@ function EvidencePanel({ state, readOnly, onUpload, onRemove }: { state: Booking
             <option value="">Shared (whole reservation)</option>
             {state.expenses.map((row, index) => <option key={row.id} value={row.id}>Traveler {index + 1}{row.travelerName ? ` — ${row.travelerName}` : ""}</option>)}
           </select>
-          <label className={`button button-secondary${progress || !remainingSlots ? " button-disabled" : ""}`} aria-disabled={Boolean(progress) || !remainingSlots}>
+          <label className={`button button-secondary${progress || !remainingSlots ? " button-disabled" : ""}`} aria-disabled={Boolean(progress) || !remainingSlots} aria-busy={Boolean(progress)}>
             <Upload size={14} /> {progress ? `Uploading ${progress.done + 1} of ${progress.total}…` : "Upload files"}
             <input ref={inputRef} type="file" hidden multiple disabled={Boolean(progress) || !remainingSlots} accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png" onChange={(event) => void onFiles(event.target.files)} />
           </label>
@@ -911,7 +927,7 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
 
 type LookupItem = { id: string; label: string; name?: string; code?: string | null };
 
-function LookupSelect({ kind, label, valueId, valueLabel, readOnly, onSelect, required = false, excludedIds = [] }: { kind: "employee" | "project"; label: string; valueId: string; valueLabel: string | null; readOnly: boolean; onSelect: (item: LookupItem | null) => void; required?: boolean; excludedIds?: string[] }) {
+function LookupSelect({ kind, label, valueId, valueLabel, readOnly, onSelect, required = false, invalid = false, excludedIds = [] }: { kind: "employee" | "project"; label: string; valueId: string; valueLabel: string | null; readOnly: boolean; onSelect: (item: LookupItem | null) => void; required?: boolean; invalid?: boolean; excludedIds?: string[] }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<LookupItem[]>([]);
@@ -964,7 +980,7 @@ function LookupSelect({ kind, label, valueId, valueLabel, readOnly, onSelect, re
       {valueId ? (
         <div className="travel-lookup-selected"><span>{valueLabel ?? valueId}</span>{!readOnly && <button type="button" className="icon-button" aria-label={`Clear ${label}`} onClick={() => onSelect(null)}><Trash2 size={14} /></button>}</div>
       ) : (
-        <input type="text" aria-label={label} aria-required={required} readOnly={readOnly} placeholder={`Search ${kind === "employee" ? "employees" : "projects"}…`} value={query} onFocus={() => !readOnly && setOpen(true)} onChange={(event) => { setResults([]); setQuery(event.target.value); setOpen(true); }} onKeyDown={(event) => {
+        <input type="text" aria-label={label} aria-required={required} aria-invalid={invalid || undefined} readOnly={readOnly} placeholder={`Search ${kind === "employee" ? "employees" : "projects"}…`} value={query} onFocus={() => !readOnly && setOpen(true)} onChange={(event) => { setResults([]); setQuery(event.target.value); setOpen(true); }} onKeyDown={(event) => {
           if (event.key === "Escape") setOpen(false);
           if (event.key === "Enter" && open && !loading && choices.length === 1) {
             event.preventDefault();

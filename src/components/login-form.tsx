@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
+import { useToastState, toast } from "@/components/toast";
 
 export function LoginForm() {
   const router = useRouter();
@@ -10,7 +11,7 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -25,10 +26,12 @@ export function LoginForm() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to sign in.");
+      toast.success("Signed in.");
       router.replace("/dashboard");
       router.refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to sign in.");
+      const message = reason instanceof Error ? reason.message : "Unable to sign in.";
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -84,7 +87,7 @@ export function LoginForm() {
         </label>
       </div>
       {error && <p className="form-message form-message-error" role="alert">{error}</p>}
-      <button className="button button-primary auth-submit" disabled={busy} type="submit">
+      <button className="button button-primary auth-submit" disabled={busy} aria-busy={busy} type="submit">
         {busy ? "Signing in..." : "Sign in"}
         {!busy && <ArrowRight size={17} />}
       </button>

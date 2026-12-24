@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type Card = { label: string; kind: "count" | "amount"; value: string | number; currency?: string };
 type Overview = {
@@ -25,7 +26,7 @@ const DRILLDOWN: Record<string, string> = {
 
 export function TravelOverview() {
   const [data, setData] = useState<Overview | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -43,9 +44,9 @@ export function TravelOverview() {
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, []);
+  }, [setError]);
 
-  if (loading) return <div className="panel travel-placeholder">Loading overview…</div>;
+  if (loading) return <div className="panel travel-placeholder"><LoadingState label="Loading overview…" /></div>;
   if (error) return <div className="panel payment-alert" role="alert">{error}</div>;
   if (!data) return <div className="panel travel-placeholder">No data.</div>;
 

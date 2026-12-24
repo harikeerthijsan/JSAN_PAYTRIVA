@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Bell, CheckCheck, ChevronLeft, ChevronRight, RotateCw } from "lucide-react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type NotificationItem = {
   id: string;
@@ -23,7 +24,7 @@ export function NotificationCenter({ timeZone }: { timeZone: string }) {
   const [to, setTo] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [page, setPage] = useState(1);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
   const [loading, setLoading] = useState(true);
 
   const params = useMemo(() => {
@@ -44,7 +45,7 @@ export function NotificationCenter({ timeZone }: { timeZone: string }) {
       setData(result);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load notifications."); }
     finally { setLoading(false); }
-  }, [params]);
+  }, [params, setError]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
@@ -81,8 +82,8 @@ export function NotificationCenter({ timeZone }: { timeZone: string }) {
       </form>
       {error && <div className="payment-alert" role="alert">{error}</div>}
       <section className="panel notification-history-panel">
-        <div className="panel-heading"><div><h2>History</h2><p>{loading ? "Loading…" : `${data.total} notification${data.total === 1 ? "" : "s"}`}</p></div></div>
-        {loading && <p className="payment-empty">Loading notifications…</p>}
+        <div className="panel-heading"><div><h2>History</h2><p>{loading ? <LoadingState inline label="Loading…" /> : `${data.total} notification${data.total === 1 ? "" : "s"}`}</p></div></div>
+        {loading && <LoadingState label="Loading notifications…" />}
         {!loading && !data.items.length && <div className="notification-empty"><Bell size={22} /><strong>No notifications found</strong><span>Try changing the filters or check back later.</span></div>}
         <div className="notification-history-list">{data.items.map((item) => <article className={`notification-history-item${item.readAt ? "" : " notification-unread"}`} key={item.id}>
           <div className="notification-history-icon"><Bell size={17} /></div>

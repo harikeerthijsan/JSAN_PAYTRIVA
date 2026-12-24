@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, KeyRound, Save, ShieldCheck, UserRound } from "lucide-react";
+import { useToastState } from "@/components/toast";
 
 export function ProfileForm({
   fullName,
@@ -18,8 +19,8 @@ export function ProfileForm({
   const router = useRouter();
   const [name, setName] = useState(fullName);
   const [zone, setZone] = useState(timeZone);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [message, setMessage] = useToastState("success");
+  const [error, setError] = useToastState("error");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -66,7 +67,7 @@ export function ProfileForm({
           <p className="field-hint">Notification timestamps use this zone in the application; stored times remain UTC.</p>
           {error && <p className="form-message form-message-error" role="alert">{error}</p>}
           {message && <p className="form-message form-message-success" role="status"><Check size={15} />{message}</p>}
-          <button className="button button-primary" type="submit" disabled={busy || name === fullName && zone === timeZone}>
+          <button className="button button-primary" type="submit" disabled={busy || name === fullName && zone === timeZone} aria-busy={busy}>
             <Save size={16} /> {busy ? "Saving..." : "Save changes"}
           </button>
         </form>
@@ -92,8 +93,8 @@ function ChangePasswordForm() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [message, setMessage] = useToastState("success");
+  const [error, setError] = useToastState("error");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -136,10 +137,10 @@ function ChangePasswordForm() {
       <input className="text-input" id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={12} maxLength={72} />
       <p className="field-hint">At least 12 characters, with uppercase and lowercase letters, a number, and a symbol.</p>
       <label className="field-label" htmlFor="confirm-password">Confirm new password</label>
-      <input className="text-input" id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required minLength={12} maxLength={72} />
+      <input className="text-input" id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} aria-invalid={error === "The new passwords do not match." || undefined} onChange={(event) => setConfirmPassword(event.target.value)} required minLength={12} maxLength={72} />
       {error && <p className="form-message form-message-error" role="alert">{error}</p>}
       {message && <p className="form-message form-message-success" role="status"><Check size={15} />{message}</p>}
-      <button className="button button-primary" type="submit" disabled={busy || !currentPassword || !newPassword || !confirmPassword}>
+      <button className="button button-primary" type="submit" disabled={busy} aria-busy={busy}>
         <KeyRound size={16} /> {busy ? "Changing..." : "Change password"}
       </button>
     </form>

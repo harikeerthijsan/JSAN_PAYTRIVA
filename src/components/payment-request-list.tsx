@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDownUp, ArrowRight, Download, Plus, Search } from "lucide-react";
+import { ArrowDownUp, ArrowRight, Download, Plus, Search, FileSpreadsheet } from "lucide-react";
+import { LoadingState, useToastState } from "@/components/toast";
 
 type Item = {
   id: string;
@@ -36,7 +37,7 @@ export function PaymentRequestList({ canCreate, canReadAll, canExport = false, i
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastState("error");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,7 +67,7 @@ export function PaymentRequestList({ canCreate, canReadAll, canExport = false, i
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, projectId, vendor, dateFrom, dateTo, sort, direction]);
+  }, [page, search, status, projectId, vendor, dateFrom, dateTo, sort, direction, setError]);
   // The download uses exactly the filters and sort currently applied on screen.
   const exportParams = new URLSearchParams({ sort, direction });
   if (search) exportParams.set("search", search);
@@ -93,6 +94,7 @@ export function PaymentRequestList({ canCreate, canReadAll, canExport = false, i
         <div><span className="eyebrow">{canReadAll ? "PAYABLES" : "YOUR FINANCE"}</span><h1>Payment requests</h1><p>Create requests, manage drafts, and track submitted invoices.</p></div>
         <div className="payment-heading-actions">
           {canExport && <a className="button button-secondary" href={`/api/payment-requests/export?${exportParams.toString()}`} download><Download size={16} /> Download Excel</a>}
+          {canCreate && <Link className="button button-secondary" href="/payment-requests/import"><FileSpreadsheet size={16} /> Bulk upload</Link>}
           {canCreate && <Link className="button button-primary" href="/payment-requests/new"><Plus size={16} /> New request</Link>}
         </div>
       </div>
@@ -107,7 +109,7 @@ export function PaymentRequestList({ canCreate, canReadAll, canExport = false, i
       </section>
       {error && <div className="payment-alert" role="alert">{error}</div>}
       <section className="panel payment-table-panel">
-        <div className="table-heading"><div><h2>Requests</h2><p>{loading ? "Loading…" : `${items.length} shown · page ${page} of ${pages}`}</p></div><button className="icon-button" aria-label="Refresh requests" onClick={() => void load()}><ArrowDownUp size={17} /></button></div>
+        <div className="table-heading"><div><h2>Requests</h2><p>{loading ? <LoadingState inline label="Loading…" /> : `${items.length} shown · page ${page} of ${pages}`}</p></div><button className="icon-button" aria-label="Refresh requests" onClick={() => void load()}><ArrowDownUp size={17} /></button></div>
         <div className="payment-table-wrap">
           <table className="payment-table"><thead><tr><th>Transaction ID</th><th>Vendor / Invoice</th><th>Project</th><th>Invoice amount</th><th>USD equivalent</th><th>Due date</th><th>Submitted</th><th>Requestor</th><th>Status</th><th /></tr></thead>
             <tbody>{items.map((item) => <tr key={item.id}>
