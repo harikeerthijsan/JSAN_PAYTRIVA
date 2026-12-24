@@ -7,6 +7,7 @@ import { sendChangeAlert } from "@/lib/change-alerts";
 import { EXPENSE_CLAIM_LABELS, evaluateClaimUpdate, expenseClaimUpdateSchema, isClaimable } from "@/lib/expense-claim-rules";
 import { canManageClaims, canViewClaims, serializeClaim, serializeClaimEvent } from "@/lib/expense-claims";
 import { canReadTravelBooking } from "@/lib/travel-access";
+import { markBookingBilled } from "@/lib/travel-auto-finance";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -110,6 +111,8 @@ export async function PUT(request: Request, context: RouteContext) {
           approvedAmount: data.approvedAmount, approvedCurrency: change.approvedCurrency, comment: change.comment,
         },
       });
+      // The client agreed to pay: the booking's traveler costs are now billed.
+      const billedRows = change.status === "APPROVED" && current?.status !== "APPROVED" ? await markBookingBilled(tx, id, access.user.id) : 0;
       await recordAudit(tx, {
         actorId: access.user.id,
         actorName: access.user.fullName,
@@ -118,7 +121,7 @@ export async function PUT(request: Request, context: RouteContext) {
         entityId: id,
         summary: `${current ? "Updated" : "Created"} expense claim ${change.expenseNumber} for travel booking ${booking.bookingNumber ?? id}: ${EXPENSE_CLAIM_LABELS[change.status]}.`,
         previousValue: current ? { expenseNumber: current.expenseNumber, status: current.status, approvedAmount: current.approvedAmount?.toString() ?? null, approvedCurrency: current.approvedCurrency } : undefined,
-        newValue: { expenseNumber: change.expenseNumber, status: change.status, approvedAmount: change.approvedAmount, approvedCurrency: change.approvedCurrency, comment: change.comment },
+        newValue: { expenseNumber: change.expenseNumber, status: change.status, approvedAmount: change.approvedAmount, approvedCurrency: change.approvedCurrency, comment: change.comment, ...(billedRows ? { travelerCostsMarkedBilled: billedRows } : {}) },
         ip,
         userAgent,
       });

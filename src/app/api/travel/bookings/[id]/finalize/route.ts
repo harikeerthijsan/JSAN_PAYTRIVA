@@ -16,6 +16,7 @@ import {
 } from "@/lib/travel";
 import { evaluateFinalization } from "@/lib/travel-rules";
 import { TRAVEL_EXPENSE } from "@/lib/expense-claim-rules";
+import { autoRecordBookingFinance } from "@/lib/travel-auto-finance";
 
 type RouteContext = { params: Promise<{ id: string }> };
 const bookingInclude = {
@@ -75,6 +76,9 @@ export async function POST(request: Request, context: RouteContext) {
       return finalized;
     });
     if (!result) return jsonError("This booking changed since you loaded it. Reload to continue.", 409);
+    // Fill in the Finance section (payment, split between travelers, USD/EUR) so it needs no manual work.
+    await autoRecordBookingFinance(id, { id: access.user.id, fullName: access.user.fullName })
+      .catch((error: unknown) => console.error("Automatic travel finance failed.", id, error instanceof Error ? error.message : error));
     const label = `${result.bookingNumber ?? result.supplierName ?? id}${result.supplierName && result.bookingNumber ? ` (${result.supplierName})` : ""}`;
     // External bills go to the Expense Team, who claim the cost back from the client.
     const expenseTeam = result.billType === "EXTERNAL" ? await usersWithPermission(TRAVEL_EXPENSE) : [];

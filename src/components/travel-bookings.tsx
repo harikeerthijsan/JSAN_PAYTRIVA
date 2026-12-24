@@ -526,6 +526,8 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
       }
       stateRef.current = toBookingState(data);
       setState(stateRef.current);
+      // Finalizing records the payment and conversions automatically: show them in Finance.
+      if (canFinance) void loadExtras();
       if (addAnother) onAddAnother();
       else if (data.warnings?.length) setActionError(data.warnings.map((finding: RuleFinding) => finding.message).join(" "));
     } catch {
@@ -643,7 +645,7 @@ function BookingEditor({ initial, canDraft, canFinance, onBack, onOpen, onAddAno
                   ))}
                 </ul>
               </div>
-              <LookupSelect kind="project" label="Project" required valueId={project?.projectId ?? ""} valueLabel={project?.projectName ? [project.projectCode, project.projectName].filter(Boolean).join(" ? ") : null} readOnly={readOnly} onSelect={selectProject} />
+              <LookupSelect kind="project" label="Project" required valueId={project?.projectId ?? ""} valueLabel={project?.projectName ? [project.projectCode, project.projectName].filter(Boolean).join(" · ") : null} readOnly={readOnly} onSelect={selectProject} />
             </>
           )}
           <label className="payment-field">
