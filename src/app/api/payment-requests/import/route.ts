@@ -5,6 +5,7 @@ import { dateFromInput } from "@/lib/payment-requests";
 import { duplicateInvoiceKey, duplicateInvoiceKeys } from "@/lib/payment-calculations";
 import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
 import {
+  HEADER,
   PAYMENT_IMPORT_MAX_BYTES,
   buildPaymentImportTemplate,
   checkImportRow,
@@ -30,7 +31,7 @@ async function activeLists(): Promise<MasterLists> {
 export async function GET() {
   const access = await requirePermission("payments:create");
   if ("response" in access) return access.response;
-  const buffer = buildPaymentImportTemplate(await activeLists());
+  const buffer = await buildPaymentImportTemplate(await activeLists());
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
   // Exchange rates: fetch each currency/date once, then confirm one exists for every row.
   const rateKeys = new Map<string, { code: string; date: Date }>();
   for (const { input, errors } of checked) {
-    if (!input.currencyCode || !input.invoiceDate || errors["Invoice date"] || errors.Currency) continue;
+    if (!input.currencyCode || !input.invoiceDate || errors[HEADER.invoiceDate] || errors[HEADER.currencyCode]) continue;
     rateKeys.set(`${input.currencyCode}|${input.invoiceDate}`, { code: input.currencyCode, date: dateFromInput(input.invoiceDate)! });
   }
   const available = new Set<string>();
@@ -77,13 +78,13 @@ export async function POST(request: Request) {
   const seen = new Map<string, number>();
   const rows = await Promise.all(checked.map(async ({ row, input, errors }) => {
     if (input.currencyCode && input.invoiceDate && rateKeys.has(`${input.currencyCode}|${input.invoiceDate}`) && !available.has(`${input.currencyCode}|${input.invoiceDate}`)) {
-      errors.Currency = `No ${input.currencyCode} exchange rate is available for ${input.invoiceDate}. Ask an administrator to add one.`;
+      errors[HEADER.currencyCode] = `No ${input.currencyCode} exchange rate is available for ${input.invoiceDate}. Ask an administrator to add one.`;
     }
     let duplicateOf: string | null = null;
-    if (input.vendorName && input.invoiceNumber && input.invoiceAmount && !errors["Invoice amount"]) {
+    if (input.vendorName && input.invoiceNumber && input.invoiceAmount && !errors[HEADER.invoiceAmount]) {
       const key = duplicateInvoiceKey(input.vendorName, input.invoiceNumber, input.invoiceAmount);
       const earlier = seen.get(key);
-      if (earlier) errors["Invoice number"] = `Same vendor, invoice number and amount as row ${earlier}.`;
+      if (earlier) errors[HEADER.invoiceNumber] = `Same vendor, invoice number and amount as row ${earlier}.`;
       else seen.set(key, row.rowNumber);
       const existing = await db.paymentRequest.findFirst({
         where: { duplicateKey: { in: duplicateInvoiceKeys(input.vendorName, input.invoiceNumber, input.invoiceAmount) } },
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
       if (existing) {
         const visible = existing.requestorId === access.user.id || access.user.permissions.includes("payments:read_all");
         duplicateOf = visible ? existing.transactionId : "an existing request";
-        errors["Invoice number"] = `Already requested (${duplicateOf}).`;
+        errors[HEADER.invoiceNumber] = `Already requested (${duplicateOf}).`;
       }
     }
     const project = lists.projects.find((item) => item.id === input.projectId);

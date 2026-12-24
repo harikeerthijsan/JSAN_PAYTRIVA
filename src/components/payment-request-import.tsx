@@ -170,7 +170,7 @@ export function PaymentRequestImport() {
         <div className="bulk-step-number">1</div>
         <div className="bulk-step-body">
           <h2>Download the template</h2>
-          <p>Fill in one row per invoice. The Lists sheet shows the entities, cost centers, projects and currencies you can use.</p>
+          <p>One row per invoice, with the same fields as the New request form. The first two rows are samples: type over them. Bill To entity, currency, cost center and project are dropdowns, so you pick instead of typing.</p>
           {/* A file download, not a page: the browser saves the template. */}
           <button className="button button-secondary" type="button" onClick={downloadTemplate}><Download size={15} /> Download template</button>
         </div>
