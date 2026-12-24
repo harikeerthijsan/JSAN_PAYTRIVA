@@ -69,7 +69,7 @@ test("travel finance: transactions, allocations, FX snapshots, independence, sco
   const other = await createUser(["travel:access", "travel:draft", "travel:finance"]);
   const project = await db.paymentProject.create({ data: { name: `TF Project ${suffix}`, code: `TF-${suffix}` } });
   projectIds.push(project.id);
-  await db.currencyExchangeRate.create({ data: { currencyCode: "EUR", usdPerUnit: "1.100000000000", source: `tf-${suffix}`, effectiveAt: new Date("2026-07-01T00:00:00.000Z") } });
+  await db.currencyExchangeRate.create({ data: { currencyCode: "EUR", usdPerUnit: "1.100000000000", source: `tf-${suffix}`, effectiveAt: new Date("2026-08-01T00:00:00.000Z") } });
 
   const paymentsBefore = await db.paymentRequest.count();
   const confirmationsBefore = await db.paymentConfirmation.count();
@@ -109,9 +109,9 @@ test("travel finance: transactions, allocations, FX snapshots, independence, sco
   const afterRate = await api(`/api/travel/bookings/${booking.id}`, finance.cookie).then((r) => r.json());
   assert.equal(afterRate.finance.expenses.find((e: { id: string }) => e.id === exp1.id).amountUsd, "110");
   // Unsupported currency and missing rate produce explicit feedback.
-  // Missing rate: a supported currency at a date before any configured rate.
+  // Missing rate: a supported currency at a date before any configured or published rate.
   const earlyBooking = await makeBookingWithExpenses(finance.cookie, 1, "EUR");
-  const missingRate = await api(`/api/travel/bookings/${earlyBooking.id}/expenses/${earlyBooking.expenses[0].id}/fx`, finance.cookie, { method: "POST", body: JSON.stringify({ effectiveDate: "2000-01-01" }) });
+  const missingRate = await api(`/api/travel/bookings/${earlyBooking.id}/expenses/${earlyBooking.expenses[0].id}/fx`, finance.cookie, { method: "POST", body: JSON.stringify({ effectiveDate: "1900-01-01" }) });
   assert.equal(missingRate.status, 422);
   assert.match((await missingRate.json()).blocker.message, /rate|effective/i);
   const audBooking = await makeBookingWithExpenses(finance.cookie, 1, "AUD");

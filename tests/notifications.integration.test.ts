@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import { PrismaClient, PaymentStatus } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { createOpaqueToken, hashToken } from "../src/lib/security";
+import { notificationTemplateKeys } from "../src/lib/notification-templates";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL must be configured for notification integration tests.");
@@ -102,7 +103,7 @@ test("notification history is user-scoped and admin configuration is permission-
   const settingsResponse = await api("/api/admin/notifications", admin.cookie);
   assert.equal(settingsResponse.status, 200);
   const settings = await settingsResponse.json();
-  assert.equal(settings.templates.length, 8);
+  assert.equal(settings.templates.length, notificationTemplateKeys.length);
   assert.equal(Object.hasOwn(settings.settings, "smtpPasswordCipher"), false);
   assert.equal(settings.settings.reminderHours.join(","), "8,24,48");
 });

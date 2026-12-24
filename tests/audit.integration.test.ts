@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { PrismaClient, type Role } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { resetTokenFrom } from "./password-reset";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL must be configured for integration tests.");
@@ -139,11 +140,7 @@ test("audit history is paginated and restricted to platform administrators", asy
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: createdEmail }),
   });
-  assert.equal(recoveryResponse.status, 200);
-  const recovery = await recoveryResponse.json() as { developmentUrl?: string };
-  assert.ok(recovery.developmentUrl, "development password reset should expose its URL");
-  const resetToken = new URLSearchParams(new URL(recovery.developmentUrl).hash.slice(1)).get("token");
-  assert.ok(resetToken);
+  const resetToken = await resetTokenFrom(db, recoveryResponse, createdUser.id);
   const resetResponse = await fetch(`${baseUrl}/api/auth/reset-password`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -158,5 +155,5 @@ test("audit history is paginated and restricted to platform administrators", asy
   assert.deepEqual(new Set(lifecycleEntries.map(({ action }) => action)), new Set(["USER_CREATED", "PASSWORD_RESET"]));
   assert.equal(lifecycleEntries.find(({ action }) => action === "USER_CREATED")?.actorId, admin.id);
   assert.equal(lifecycleEntries.find(({ action }) => action === "PASSWORD_RESET")?.actorId, createdUser.id);
-  assert.ok(lifecycleEntries.every(({ newValue }) => !JSON.stringify(newValue).includes(resetToken!)));
+  assert.ok(lifecycleEntries.every(({ newValue }) => !JSON.stringify(newValue).includes(resetToken)));
 });
