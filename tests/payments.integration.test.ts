@@ -12,7 +12,7 @@ if (!databaseUrl) throw new Error("DATABASE_URL must be configured for payment i
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
 const baseUrl = process.env.TEST_BASE_URL ?? "http://127.0.0.1:3000";
 const suffix = randomBytes(5).toString("hex");
-const testCurrencyCode = `T${[...randomBytes(2)].map((value) => String.fromCharCode(65 + value % 26)).join("")}`;
+const rateSource = `Phase 2 integration test ${suffix}`;
 const userIds: string[] = [];
 const requestIds: string[] = [];
 const uploadKeys: string[] = [];
@@ -46,8 +46,7 @@ after(async () => {
   await db.paymentFinancialRule.deleteMany({ where: { name: `Test withholding ${suffix}` } });
   await db.costCenter.deleteMany({ where: { code: `C2-${suffix}` } });
   await db.paymentEntity.deleteMany({ where: { code: `E2-${suffix}` } });
-  await db.currencyExchangeRate.deleteMany({ where: { currencyCode: testCurrencyCode } });
-  await db.paymentCurrency.deleteMany({ where: { code: testCurrencyCode } });
+  await db.currencyExchangeRate.deleteMany({ where: { source: rateSource } });
   await db.$disconnect();
 });
 
@@ -99,16 +98,19 @@ test("payment requests persist drafts, securely submit documents, isolate users,
   const paymentAdmin = await createUser("ACCOUNTS_PAYABLE", ["payments:correct", "payments:read_payment_account", "payments:read_payment_proof"]);
   const masterAdmin = await createUser("ACCOUNTS_PAYABLE", ["payments:manage_masters"]);
   const approver = await createUser("APPROVER");
-  const code = testCurrencyCode;
   const invoiceDate = new Date(Date.now() - 2 * 86_400_000);
   const dateValue = invoiceDate.toISOString().slice(0, 10);
   const entity = await db.paymentEntity.create({ data: { name: `Phase Two Entity ${suffix}`, code: `E2-${suffix}` } });
-  const currency = await db.paymentCurrency.create({ data: { code, name: `Phase Two Currency ${suffix}`, symbol: "¤", decimalPlaces: 2 } });
+  // Only EUR, GBP and USD are accepted. The rates saved below take precedence, so the expected USD values do not depend on live rates.
+  const currency = await db.paymentCurrency.findUniqueOrThrow({ where: { code: "GBP" } });
   const costCenter = await db.costCenter.create({ data: { name: `Phase Two Center ${suffix}`, code: `C2-${suffix}` } });
   const project = await db.paymentProject.create({ data: { name: `Phase Two Project ${suffix}`, code: `P2-${suffix}` } });
-  await db.currencyExchangeRate.create({
-    data: { currencyCode: currency.code, usdPerUnit: "1.25", source: "Phase 2 integration test", effectiveAt: new Date(`${dateValue}T00:00:00.000Z`) },
-  });
+  // Submission converts at the invoice date, payment confirmation at today's date.
+  for (const day of [dateValue, new Date().toISOString().slice(0, 10)]) {
+    await db.currencyExchangeRate.create({
+      data: { currencyCode: currency.code, usdPerUnit: "1.25", source: rateSource, effectiveAt: new Date(`${day}T00:00:00.000Z`) },
+    });
+  }
 
   assert.equal((await api("/api/payment-masters", requestor.cookie)).status, 200);
   assert.equal((await api("/api/payment-masters", masterAdmin.cookie).then((response) => response.json())).canManage, true);

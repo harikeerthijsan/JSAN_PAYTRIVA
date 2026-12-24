@@ -5,6 +5,8 @@ import bcrypt from "bcryptjs";
 import { PrismaClient, type Role } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { createOpaqueToken, hashToken } from "../src/lib/security";
+import { resetTokenFrom } from "./password-reset";
+import { assertRedirects } from "./redirects";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL must be configured for integration tests.");
@@ -105,13 +107,10 @@ test("auth, invitation lifecycle, and role permissions persist in PostgreSQL", a
     },
   });
   assert.equal((await api("/api/auth/session", `paytriva_session=${expiredSessionToken}`)).status, 401);
-  assert.equal(
-    (await fetch(`${baseUrl}/workspace/payables`, {
-      headers: { Cookie: requestorSession.cookie },
-      redirect: "manual",
-    })).status,
-    307,
-  );
+  await assertRedirects(await fetch(`${baseUrl}/workspace/payables`, {
+    headers: { Cookie: requestorSession.cookie },
+    redirect: "manual",
+  }), "/dashboard");
   const logout = await api("/api/auth/logout", requestorSession.cookie, { method: "POST" });
   assert.equal(logout.status, 200);
   assert.equal((await api("/api/auth/session", requestorSession.cookie)).status, 401);
@@ -170,13 +169,10 @@ test("auth, invitation lifecycle, and role permissions persist in PostgreSQL", a
   const approverSession = await signIn(approver.email);
   assert.equal((await api("/api/users", approverSession.cookie)).status, 403);
   assert.equal((await api("/workspace/approvals", approverSession.cookie)).status, 200);
-  assert.equal(
-    (await fetch(`${baseUrl}/workspace/payables`, {
-      headers: { Cookie: approverSession.cookie },
-      redirect: "manual",
-    })).status,
-    307,
-  );
+  await assertRedirects(await fetch(`${baseUrl}/workspace/payables`, {
+    headers: { Cookie: approverSession.cookie },
+    redirect: "manual",
+  }), "/dashboard");
 
   const adminSession = await signIn(platformAdmin.email);
   assert.equal((await api("/api/admin/audit", adminSession.cookie)).status, 200);
@@ -224,10 +220,7 @@ test("auth, invitation lifecycle, and role permissions persist in PostgreSQL", a
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: newEmail }),
   });
-  assert.equal(forgot.status, 200);
-  const recovery = await forgot.json();
-  const resetToken = new URLSearchParams(new URL(recovery.developmentUrl).hash.slice(1)).get("token");
-  assert.ok(resetToken);
+  const resetToken = await resetTokenFrom(db, forgot, created.id);
   const resetPassword = "Reset!Employee2026";
   const reset = await fetch(`${baseUrl}/api/auth/reset-password`, {
     method: "POST",

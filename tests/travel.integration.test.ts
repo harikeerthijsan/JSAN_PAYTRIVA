@@ -5,6 +5,7 @@ import { after, test } from "node:test";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { createOpaqueToken, hashToken } from "../src/lib/security";
+import { assertRedirects } from "./redirects";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL must be configured for travel integration tests.");
@@ -66,7 +67,7 @@ test("travel foundation enforces access, scope, idempotency, optimistic concurre
   assert.equal((await api("/api/travel/bookings", noAccess.cookie)).status, 403);
   assert.equal((await api("/api/travel/lookups?kind=employee", noAccess.cookie)).status, 403);
   assert.equal((await api("/api/travel/bookings", noAccess.cookie, { method: "POST", body: JSON.stringify({ clientRequestId: randomUUID() }) })).status, 403);
-  assert.equal((await fetch(`${baseUrl}/travel/overview`, { headers: { Cookie: noAccess.cookie }, redirect: "manual" })).status, 307);
+  await assertRedirects(await fetch(`${baseUrl}/travel/overview`, { headers: { Cookie: noAccess.cookie }, redirect: "manual" }), "/dashboard");
   assert.equal((await fetch(`${baseUrl}/travel/bookings`, { headers: { Cookie: drafter.cookie } })).status, 200);
 
   // Baseline payment counts: travel must never create payment-side records.
