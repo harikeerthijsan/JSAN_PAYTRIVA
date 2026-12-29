@@ -14,7 +14,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:demo": "tsx --conditions=react-server scripts/demo-seed.ts",
     "db:demo:clear": "tsx --conditions=react-server scripts/demo-seed.ts --clear",
-    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test": "tsx --conditions=react-server --test \"src/**/*.test.ts\"",
     "test:integration": "tsx --conditions=react-server --test --test-concurrency=1 \"tests/**/*.test.ts\"",
     "db:seed:roles": "tsx prisma/seed.ts --role-logins"
   },
