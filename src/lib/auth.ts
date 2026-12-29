@@ -58,8 +58,14 @@ export const getCurrentUser = cache(async function getCurrentUser() {
     return null;
   }
 
+  const availableRoles = session.user.roles.map(({ role }) => ({ key: role.key, name: role.name }));
+  const validSelectedRole = availableRoles.find((role) => role.key === session.activeRoleKey);
+  const activeRole = availableRoles.length === 1 ? availableRoles[0] : validSelectedRole ?? null;
+  const mustSelectRole = availableRoles.length > 1 && !activeRole;
+  // While choosing a role, keep only the permissions needed for a mandatory password change.
+  const roleIds = session.user.roles.filter(({ role }) => activeRole ? role.key === activeRole.key : mustSelectRole).map(({ roleId }) => roleId);
   const rolePermissions = await db.rolePermission.findMany({
-    where: { roleId: { in: session.user.roles.map(({ roleId }) => roleId) } },
+    where: { roleId: { in: roleIds } },
     select: { permission: { select: { key: true } } },
   });
   const permissionKeys = new Set([
@@ -73,10 +79,10 @@ export const getCurrentUser = cache(async function getCurrentUser() {
     email: session.user.email,
     timeZone: session.user.timeZone,
     mustChangePassword: session.user.mustChangePassword,
-    roles: session.user.roles.map(({ role }) => ({
-      key: role.key,
-      name: role.name,
-    })),
+    roles: activeRole ? [activeRole] : availableRoles,
+    availableRoles,
+    activeRole,
+    mustSelectRole,
     permissions: [...permissionKeys],
   };
 });

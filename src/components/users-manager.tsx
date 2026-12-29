@@ -49,6 +49,8 @@ export function UsersManager() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
+  const [rolesFor, setRolesFor] = useState<UserRow | null>(null);
+  const [roleDraft, setRoleDraft] = useState<string[]>([]);
   const [permissionsFor, setPermissionsFor] = useState<UserRow | null>(null);
   const [permissionDraft, setPermissionDraft] = useState<string[]>([]);
   const [resetFor, setResetFor] = useState<UserRow | null>(null);
@@ -96,16 +98,12 @@ export function UsersManager() {
     }
   }
 
-  async function changeRole(user: UserRow, roleKey: string) {
-    const from = user.roles[0]?.role.name ?? "no role";
-    const to = roles.find((role) => role.key === roleKey)?.name ?? roleKey;
-    const confirmed = await confirm({
-      title: `Change ${user.fullName}'s role?`,
-      message: <p>From <strong>{from}</strong> to <strong>{to}</strong>. Their access changes immediately.</p>,
-      confirmLabel: "Change role",
-    });
+  async function saveRoles() {
+    if (!rolesFor || !roleDraft.length) { setError("Select at least one role."); return; }
+    const confirmed = await confirm({ title: `Update ${rolesFor.fullName}'s roles?`, message: <p>The selected roles change their access. Existing roles remain selected unless you remove them.</p>, confirmLabel: "Update roles" });
     if (!confirmed) return;
-    await updateUser(user.id, `/api/users/${user.id}/role`, { roleKey }, `${user.fullName}'s role updated.`);
+    await updateUser(rolesFor.id, `/api/users/${rolesFor.id}/role`, { roleKeys: roleDraft }, `${rolesFor.fullName}'s roles updated.`);
+    setRolesFor(null);
   }
 
   async function toggleStatus(user: UserRow) {
@@ -246,21 +244,13 @@ export function UsersManager() {
                 <tr><td className="table-empty" colSpan={6}><span className="empty-icon"><UserRound size={21} /></span><strong>No users found</strong><span>Try adjusting your search or filters.</span></td></tr>
               ) : users.map((user) => {
                 const accountStatus = user.isActive ? "Active" : "Deactivated";
-                const role = user.roles[0]?.role;
                 return (
                   <tr key={user.id}>
                     <td><div className="employee-cell"><span className="employee-avatar">{user.fullName.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</span><span><strong>{user.fullName}</strong><small>{user.email}</small>{user.permissions.length > 0 && <small className="employee-perms">{user.permissions.join(" · ")}</small>}</span></div></td>
                     <td>
-                      <select
-                        aria-label={`Role for ${user.fullName}`}
-                        className="role-select"
-                        disabled={user.id === currentUserId}
-                        value={role?.key ?? ""}
-                        onChange={(event) => void changeRole(user, event.target.value)}
-                      >
-                        {!role && <option value="">No role</option>}
-                        {roles.map((option) => <option key={option.key} value={option.key}>{option.name}</option>)}
-                      </select>
+                      <button className="button button-secondary" type="button" disabled={user.id === currentUserId} onClick={() => { setRolesFor(user); setRoleDraft(user.roles.map(({ role }) => role.key)); }} aria-label={`Manage roles for ${user.fullName}`}>
+                        {user.roles.map(({ role }) => role.name).join(", ") || "No role"}
+                      </button>
                     </td>
                     <td><span className={`status-pill status-${accountStatus === "Active" ? "active" : "inactive"}`}><span />{accountStatus}</span></td>
                     <td className="date-cell">{formatDate(user.createdAt)}</td>
@@ -349,6 +339,16 @@ export function UsersManager() {
                 <button className="button button-primary" disabled={busy} type="submit" aria-busy={busy}>{busy ? "Creating..." : "Create employee"}</button>
               </div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {rolesFor && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRolesFor(null); }}>
+          <section aria-labelledby="roles-title" aria-modal="true" className="modal-panel" role="dialog">
+            <div className="modal-heading"><div><span className="eyebrow">TEAM ACCESS</span><h2 id="roles-title">Manage roles</h2><p>{rolesFor.fullName} · {rolesFor.email}</p></div><button className="icon-button" aria-label="Close roles dialog" onClick={() => setRolesFor(null)}><X size={19} /></button></div>
+            <div className="permission-toggle-grid">{roles.map((role) => <label className="permission-toggle" key={role.key}><input type="checkbox" checked={roleDraft.includes(role.key)} onChange={() => setRoleDraft(toggle(roleDraft, role.key))} /><span><strong>{role.name}</strong></span></label>)}</div>
+            <div className="modal-actions"><button className="button button-secondary" type="button" onClick={() => setRolesFor(null)}>Cancel</button><button className="button button-primary" type="button" disabled={!roleDraft.length} onClick={() => void saveRoles()}>Save roles</button></div>
           </section>
         </div>
       )}
