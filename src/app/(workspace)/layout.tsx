@@ -8,5 +8,6 @@ export default async function WorkspaceLayout({
   const user = await getCurrentUser();
   if (!user) redirect("/");
   if (user.mustChangePassword) redirect("/change-password");
+  if (user.mustSelectRole) redirect("/choose-role");
   return <WorkspaceShell user={user}>{children}</WorkspaceShell>;
 }
