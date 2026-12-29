@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowLeft, CalendarDays, FileText, PencilLine, Send, RotateCcw, CircleCheck, CircleX, MessageSquareMore } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { RecurringPaymentPanel } from "@/components/recurring-payment-panel";
+import { PaymentDocumentViewer } from "@/components/payment-document-viewer";
 import { LoadingState, toast, useToastState } from "@/components/toast";
 
 const COMMENT_REQUIRED = "Add a reason or comment before continuing.";
@@ -201,17 +201,7 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
   }
   const invoice = item.documents.find((document) => document.kind === "INVOICE");
   const attachments = item.documents.filter((document) => document.kind === "ATTACHMENT");
-  const isImage = invoice?.mimeType === "image/jpeg";
-  const isPdf = invoice?.mimeType === "application/pdf";
-  function documentPreview(document: RequestData["documents"][number]) {
-    if (document.mimeType === "application/pdf") {
-      return <div className="payment-preview"><iframe title={`Preview of ${document.filename}`} src={`/api/payment-documents/${document.id}?preview=1`} /></div>;
-    }
-    if (document.mimeType === "image/jpeg") {
-      return <div className="payment-preview"><Image alt={`Preview of ${document.filename}`} src={`/api/payment-documents/${document.id}?preview=1`} width={900} height={700} unoptimized /></div>;
-    }
-    return null;
-  }
+
   return (
     <div className="payment-page">
       <Link href="/payment-requests" className="payment-back"><ArrowLeft size={15} /> Payment requests</Link>
@@ -273,8 +263,8 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
         <section className="panel payment-detail-card"><div className="panel-heading"><div><h2>Invoice &amp; attachments</h2><p>Securely stored request documents</p></div></div>
           {!invoice && !attachments.length && <p className="payment-muted">No documents uploaded.</p>}
           {invoice && <div className="payment-doc-item"><FileText size={18} /><div><strong>{invoice.filename}</strong><small>Invoice · {(invoice.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div><a className="button button-secondary" href={`/api/payment-documents/${invoice.id}`}><ArrowDownToLine size={15} /> Download</a></div>}
-          {attachments.map((document) => <div key={document.id}><div className="payment-doc-item"><FileText size={18} /><div><strong>{document.filename}</strong><small>Attachment · {(document.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div><a className="button button-secondary" href={`/api/payment-documents/${document.id}`}><ArrowDownToLine size={15} /> Download</a></div>{documentPreview(document)}</div>)}
-          {invoice && (isPdf || isImage) && documentPreview(invoice)}
+          {attachments.map((document) => <div key={document.id}><div className="payment-doc-item"><FileText size={18} /><div><strong>{document.filename}</strong><small>Attachment · {(document.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div><a className="button button-secondary" href={`/api/payment-documents/${document.id}`}><ArrowDownToLine size={15} /> Download</a></div><PaymentDocumentViewer document={document} /></div>)}
+          {invoice && <PaymentDocumentViewer document={invoice} />}
         </section>
       </div>
       {item.paymentConfirmation && <section className="panel payment-detail-card payment-confirmation-details">

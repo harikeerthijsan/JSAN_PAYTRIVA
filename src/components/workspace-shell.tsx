@@ -34,6 +34,7 @@ type SessionUser = {
   email: string;
   timeZone: string;
   roles: { key: string; name: string }[];
+  availableRoles: { key: string; name: string }[];
   permissions: string[];
 };
 
@@ -64,7 +65,8 @@ export function WorkspaceShell({
     .toUpperCase();
   const navigation = [
     { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-    ...(user.permissions.includes("payments:read_own") || user.permissions.includes("payments:read_all")
+    ...(user.availableRoles.length > 1 ? [{ href: "/choose-role", label: "Switch role", icon: Users }] : []),
+    ...(user.permissions.includes("payments:read_own") || user.permissions.includes("payments:read_all") || user.permissions.includes("approvals:access") || user.permissions.includes("platform:admin")
       ? [{ href: "/payment-requests", label: "Payment requests", icon: FileCheck2 }]
       : []),
     ...(user.permissions.includes("payments:read_own") || user.permissions.includes("payments:read_all") || user.permissions.includes("approvals:access")

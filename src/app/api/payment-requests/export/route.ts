@@ -58,7 +58,7 @@ export async function GET(request: Request) {
   if (!canExportPaymentRequests(permissions)) return jsonError("You do not have permission to download payment requests.", 403);
 
   const url = new URL(request.url);
-  const filtered = paymentRequestFilters(url, { id: access.user.id, readAll: permissions.includes("payments:read_all") });
+  const filtered = paymentRequestFilters(url, { id: access.user.id, readAll: permissions.includes("payments:read_all") || permissions.includes("platform:admin") });
   if ("error" in filtered) return jsonError(filtered.error, 400);
 
   const rows = await db.paymentRequest.findMany({

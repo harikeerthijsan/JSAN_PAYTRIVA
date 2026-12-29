@@ -20,14 +20,15 @@ const pageSizeLimit = 50;
 export async function GET(request: Request) {
   const authenticated = await requireUser();
   if ("response" in authenticated) return authenticated.response;
-  const readAll = authenticated.user.permissions.includes("payments:read_all");
-  if (!readAll && !authenticated.user.permissions.includes("payments:read_own")) {
+  const readAll = authenticated.user.permissions.includes("payments:read_all") || authenticated.user.permissions.includes("platform:admin");
+  const canApprove = authenticated.user.permissions.includes("approvals:access");
+  if (!readAll && !canApprove && !authenticated.user.permissions.includes("payments:read_own")) {
     return jsonError("You do not have permission to view payment requests.", 403);
   }
   const url = new URL(request.url);
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
   const pageSize = Math.min(pageSizeLimit, Math.max(1, Number.parseInt(url.searchParams.get("pageSize") ?? "20", 10) || 20));
-  const filtered = paymentRequestFilters(url, { id: authenticated.user.id, readAll });
+  const filtered = paymentRequestFilters(url, { id: authenticated.user.id, readAll, canApprove });
   if ("error" in filtered) return jsonError(filtered.error, 400);
   const { where } = filtered;
   const [total, requests, groupedStatuses] = await Promise.all([
@@ -38,6 +39,7 @@ export async function GET(request: Request) {
       skip: (page - 1) * pageSize,
       take: pageSize,
       include: {
+        approvalAssignments: { where: { approverId: authenticated.user.id, resolvedAt: null }, select: { id: true } },
         currency: { select: { code: true, symbol: true, decimalPlaces: true } },
         project: { select: { id: true, name: true } },
         costCenter: { select: { name: true, code: true } },
@@ -51,8 +53,10 @@ export async function GET(request: Request) {
     }),
   ]);
   return NextResponse.json({
-    items: requests.map((item) => ({
+    items: requests.map(({ approvalAssignments, ...item }) => ({
       ...item,
+      canApprove: canApprove && item.status === PaymentStatus.PENDING_APPROVAL && item.requestorId !== authenticated.user.id && approvalAssignments.length > 0,
+      canRejectAsAp: authenticated.user.permissions.includes("ap:access") && [PaymentStatus.PENDING_REVIEW, PaymentStatus.UNDER_REVIEW, PaymentStatus.PENDING_APPROVAL, PaymentStatus.RETURNED].some((status) => status === item.status),
       statusLabel: paymentStatusLabel(item.status),
       invoiceDate: item.invoiceDate?.toISOString().slice(0, 10) ?? null,
       dueDate: item.dueDate?.toISOString().slice(0, 10) ?? null,
