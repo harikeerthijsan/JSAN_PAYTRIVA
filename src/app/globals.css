@@ -3586,3 +3586,17 @@ form[data-submitted="true"] .input-wrap input:invalid { background-color: transp
 .bulk-table td { white-space: normal; vertical-align: top; }
 .bulk-table td:last-child, .bulk-table th:last-child { min-width: 260px; }
 .payment-table.bulk-table { min-width: 760px; white-space: normal; }
+
+/* Payment request table filters and document review controls */
+.payment-column-filters th { padding: 7px; min-width: 115px; }
+.payment-column-filters input, .payment-column-filters select { width: 100%; min-width: 100px; padding: 7px; border: 1px solid #d9e2ef; border-radius: 5px; background: #fff; color: #233653; font-size: 12px; }
+.payment-bulk-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px; margin-bottom: 14px; }
+.payment-bulk-actions label { display: flex; gap: 8px; align-items: center; }
+.payment-bulk-actions input { min-width: 240px; padding: 8px; border: 1px solid #d9e2ef; border-radius: 5px; }
+.document-viewer { margin-top: 12px; background: #f5f8fc; border: 1px solid #e1e8f2; border-radius: 8px; }
+.document-viewer-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; }
+.document-viewer-toolbar strong { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+.document-viewer .payment-preview { margin-top: 0; }
+.document-viewer-expanded { position: fixed; z-index: 1000; inset: 12px; display: flex; flex-direction: column; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 60%); }
+.document-viewer-expanded .document-preview-scroll { flex: 1; max-height: none; }
+.document-viewer-expanded iframe { height: 100%; min-height: 70vh; }

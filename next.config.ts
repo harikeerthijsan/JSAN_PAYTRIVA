@@ -35,7 +35,13 @@ const nextConfig: NextConfig = {
   // 403 and the login form never hydrates. Dev-only; has no effect on production.
   allowedDevOrigins: ["127.0.0.1"],
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/api/payment-documents/:id", headers: [
+        { key: "Content-Security-Policy", value: contentSecurityPolicy.replace("frame-ancestors 'none'", "frame-ancestors 'self'") },
+        { key: "X-Frame-Options", value: "SAMEORIGIN" },
+      ] },
+    ];
   },
   experimental: {
     // The build cache (on by default since Next 16.3) reused stale CSS after globals.css changed,

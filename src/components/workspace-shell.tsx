@@ -64,7 +64,7 @@ export function WorkspaceShell({
     .toUpperCase();
   const navigation = [
     { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-    ...(user.permissions.includes("payments:read_own") || user.permissions.includes("payments:read_all")
+    ...(user.permissions.includes("payments:read_own") || user.permissions.includes("payments:read_all") || user.permissions.includes("approvals:access") || user.permissions.includes("platform:admin")
       ? [{ href: "/payment-requests", label: "Payment requests", icon: FileCheck2 }]
       : []),
     ...(user.permissions.includes("payments:read_own") || user.permissions.includes("payments:read_all") || user.permissions.includes("approvals:access")
