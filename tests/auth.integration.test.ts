@@ -283,3 +283,41 @@ test("auth, invitation lifecycle, and role permissions persist in PostgreSQL", a
   });
   assert.equal(expiredActivation.status, 400);
 });
+
+test("multiple roles preserve existing access and require session selection after any required password change", async () => {
+  const [apRole, approverRole] = await Promise.all([
+    db.role.findUniqueOrThrow({ where: { key: "ACCOUNTS_PAYABLE" } }),
+    db.role.findUniqueOrThrow({ where: { key: "APPROVER" } }),
+  ]);
+  const manager = await createEmployee(apRole, "Role manager", ["platform:admin"]);
+  const nonAdmin = await createEmployee(apRole, "Non-admin AP");
+  const employee = await createEmployee(apRole, "Multi role employee");
+  const managerSession = await signIn(manager.email);
+  const nonAdminSession = await signIn(nonAdmin.email);
+  assert.equal((await api(`/api/users/${employee.id}/role`, nonAdminSession.cookie, { method: "PATCH", body: JSON.stringify({ roleKeys: ["ACCOUNTS_PAYABLE", "APPROVER"] }) })).status, 403);
+  const changed = await api(`/api/users/${employee.id}/role`, managerSession.cookie, { method: "PATCH", body: JSON.stringify({ roleKeys: ["ACCOUNTS_PAYABLE", "APPROVER"] }) });
+  assert.equal(changed.status, 200);
+  const assigned = await db.userRole.findMany({ where: { userId: employee.id }, include: { role: true } });
+  assert.deepEqual(assigned.map(({ role }) => role.key).sort(), ["ACCOUNTS_PAYABLE", "APPROVER"]);
+  assert.equal((await api(`/api/users/${employee.id}/role`, nonAdminSession.cookie, { method: "PATCH", body: JSON.stringify({ roleKey: "REQUESTOR" }) })).status, 403);
+  const employeeSession = await signIn(employee.email);
+  assert.equal((await api("/api/users", employeeSession.cookie)).status, 403);
+  await assertRedirects(await fetch(`${baseUrl}/dashboard`, { headers: { Cookie: employeeSession.cookie }, redirect: "manual" }), "/choose-role");
+  assert.equal((await api("/api/auth/role", employeeSession.cookie, { method: "POST", body: JSON.stringify({ roleKey: "REQUESTOR" }) })).status, 403);
+  assert.equal((await api("/api/auth/role", employeeSession.cookie, { method: "POST", body: JSON.stringify({ roleKey: "ACCOUNTS_PAYABLE" }) })).status, 200);
+  assert.equal((await api("/api/users", employeeSession.cookie)).status, 200);
+  assert.equal((await api("/api/approvals", employeeSession.cookie)).status, 403);
+  assert.equal((await api("/api/auth/role", employeeSession.cookie, { method: "POST", body: JSON.stringify({ roleKey: "APPROVER" }) })).status, 200);
+  assert.equal((await api("/api/users", employeeSession.cookie)).status, 403);
+  assert.equal((await api("/api/approvals", employeeSession.cookie)).status, 200);
+  await db.user.update({ where: { id: employee.id }, data: { mustChangePassword: true } });
+  const newSession = await signIn(employee.email);
+  await assertRedirects(await fetch(`${baseUrl}/dashboard`, { headers: { Cookie: newSession.cookie }, redirect: "manual" }), "/change-password");
+  assert.equal((await api("/api/auth/role", newSession.cookie, { method: "POST", body: JSON.stringify({ roleKey: "APPROVER" }) })).status, 403);
+  const changedPassword = await api("/api/users/me/password", newSession.cookie, { method: "POST", body: JSON.stringify({ currentPassword: password, newPassword: "Updated!Employee2027" }) });
+  assert.equal(changedPassword.status, 200);
+  await assertRedirects(await fetch(`${baseUrl}/dashboard`, { headers: { Cookie: newSession.cookie }, redirect: "manual" }), "/choose-role");
+  assert.equal((await api("/api/auth/role", newSession.cookie, { method: "POST", body: JSON.stringify({ roleKey: "APPROVER" }) })).status, 200);
+  assert.equal((await api("/api/approvals", newSession.cookie)).status, 200);
+  assert.ok(approverRole.id);
+});
