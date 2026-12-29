@@ -93,17 +93,22 @@ export function UsersManager() {
       if (!response.ok) throw new Error(result.error ?? "Unable to update user.");
       setNotice(success);
       await loadUsers();
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to update user.");
+      return false;
     }
   }
 
   async function saveRoles() {
-    if (!rolesFor || !roleDraft.length) { setError("Select at least one role."); return; }
-    const confirmed = await confirm({ title: `Update ${rolesFor.fullName}'s roles?`, message: <p>The selected roles change their access. Existing roles remain selected unless you remove them.</p>, confirmLabel: "Update roles" });
+    if (!rolesFor || !roleDraft.length || busy) { if (!roleDraft.length) setError("Select at least one role."); return; }
+    const confirmed = await confirm({ title: `Update ${rolesFor.fullName}'s roles?`, message: <p>Roles after this change: <strong>{roles.filter((role) => roleDraft.includes(role.key)).map((role) => role.name).join(", ")}</strong>. This changes their access.</p>, confirmLabel: "Update roles" });
     if (!confirmed) return;
-    await updateUser(rolesFor.id, `/api/users/${rolesFor.id}/role`, { roleKeys: roleDraft }, `${rolesFor.fullName}'s roles updated.`);
-    setRolesFor(null);
+    setBusy(true);
+    try {
+      const saved = await updateUser(rolesFor.id, `/api/users/${rolesFor.id}/role`, { roleKeys: roleDraft }, `${rolesFor.fullName}'s roles updated.`);
+      if (saved) setRolesFor(null);
+    } finally { setBusy(false); }
   }
 
   async function toggleStatus(user: UserRow) {
@@ -248,7 +253,7 @@ export function UsersManager() {
                   <tr key={user.id}>
                     <td><div className="employee-cell"><span className="employee-avatar">{user.fullName.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</span><span><strong>{user.fullName}</strong><small>{user.email}</small>{user.permissions.length > 0 && <small className="employee-perms">{user.permissions.join(" · ")}</small>}</span></div></td>
                     <td>
-                      <button className="button button-secondary" type="button" disabled={!canManagePermissions || user.id === currentUserId} onClick={() => { setRolesFor(user); setRoleDraft(user.roles.map(({ role }) => role.key)); }} aria-label={`Manage roles for ${user.fullName}`}>
+                      <button className="button button-secondary" type="button" disabled={!canManagePermissions || user.id === currentUserId} onClick={() => { setError(""); setRolesFor(user); setRoleDraft(user.roles.map(({ role }) => role.key)); }} aria-label={`Manage roles for ${user.fullName}`}>
                         {user.roles.map(({ role }) => role.name).join(", ") || "No role"}
                       </button>
                     </td>
@@ -348,7 +353,8 @@ export function UsersManager() {
           <section aria-labelledby="roles-title" aria-modal="true" className="modal-panel" role="dialog">
             <div className="modal-heading"><div><span className="eyebrow">TEAM ACCESS</span><h2 id="roles-title">Manage roles</h2><p>{rolesFor.fullName} · {rolesFor.email}</p></div><button className="icon-button" aria-label="Close roles dialog" onClick={() => setRolesFor(null)}><X size={19} /></button></div>
             <div className="permission-toggle-grid">{roles.map((role) => <label className="permission-toggle" key={role.key}><input type="checkbox" checked={roleDraft.includes(role.key)} onChange={() => setRoleDraft(toggle(roleDraft, role.key))} /><span><strong>{role.name}</strong></span></label>)}</div>
-            <div className="modal-actions"><button className="button button-secondary" type="button" onClick={() => setRolesFor(null)}>Cancel</button><button className="button button-primary" type="button" disabled={!roleDraft.length} onClick={() => void saveRoles()}>Save roles</button></div>
+            {error && <p className="form-message form-message-error" role="alert">{error}</p>}
+            <div className="modal-actions"><button className="button button-secondary" type="button" disabled={busy} onClick={() => setRolesFor(null)}>Cancel</button><button className="button button-primary" type="button" disabled={!roleDraft.length || busy} aria-busy={busy} onClick={() => void saveRoles()}>{busy ? "Saving..." : "Save roles"}</button></div>
           </section>
         </div>
       )}

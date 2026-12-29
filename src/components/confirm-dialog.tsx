@@ -53,7 +53,7 @@ function ConfirmDialog({ options, onClose }: { options: ConfirmOptions; onClose:
   }, [onClose]);
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(false); }}>
+    <div className="modal-backdrop confirm-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(false); }}>
       <section aria-labelledby="confirm-title" aria-describedby="confirm-message" aria-modal="true" className="modal-panel confirm-panel" role="alertdialog">
         <div className="modal-heading">
           <div>
