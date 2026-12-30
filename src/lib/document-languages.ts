@@ -1,4 +1,5 @@
 export const DOCUMENT_LANGUAGES = [
+  { code: "auto", label: "Automatic (English, French, German, Spanish)" },
   { code: "eng", label: "English" },
   { code: "fra", label: "French" },
   { code: "deu", label: "German" },

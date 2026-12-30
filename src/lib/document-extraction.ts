@@ -80,8 +80,9 @@ async function analyzeDocumentInternal(bytes: Uint8Array, mimeType: string, lang
     let partial = false;
     const ocr = async (path: string) => {
       const available = await exec("tesseract", ["--list-langs"], options);
-      if (!available.stdout.split(/\s+/).includes(language) || !available.stdout.split(/\s+/).includes("eng")) throw new Error("OCR language data is unavailable");
-      const output = await exec("tesseract", [path, "stdout", "-l", language === "eng" ? "eng" : `${language}+eng`], options);
+      const languages = language === "auto" ? ["eng", "fra", "deu", "spa"] : language === "eng" ? ["eng"] : [language, "eng"];
+      if (languages.some((item) => !available.stdout.split(/\s+/).includes(item))) throw new Error("OCR language data is unavailable");
+      const output = await exec("tesseract", [path, "stdout", "-l", languages.join("+")], options);
       if (/failed loading language|error opening data file/i.test(output.stderr)) throw new Error("OCR language data could not be loaded");
       return output.stdout;
     };

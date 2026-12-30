@@ -52,6 +52,9 @@ for (const [language, expected] of [["fra", "FR-123"], ["deu", "DE-123"], ["spa"
       assert.equal(analysis.fields.invoiceNumber?.value, expected);
       assert.equal(analysis.fields.invoiceAmount?.value, "1250.00");
       assert.equal(analysis.fields.totalPayable?.value, "1500.00");
+      const automatic = await analyzeDocument(readFileSync(file), "image/jpeg", "auto");
+      assert.equal(automatic.fields.invoiceNumber?.value, expected);
+      assert.equal(automatic.fields.totalPayable?.value, "1500.00");
     } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 }
