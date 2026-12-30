@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowLeft, CalendarDays, FileText, PencilLine, Send, RotateCcw, CircleCheck, CircleX, MessageSquareMore } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, CalendarDays, FileText, PencilLine, Send, RotateCcw, CircleCheck, CircleX, MessageSquareMore, UploadCloud } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { RecurringPaymentPanel } from "@/components/recurring-payment-panel";
 import { PaymentDocumentViewer } from "@/components/payment-document-viewer";
@@ -71,6 +71,7 @@ type RequestData = {
     remarks: string | null;
     processedBy: { fullName: string };
     proofDocument: { id: string; filename: string; mimeType: string; sizeBytes: number } | null;
+    proofPending: boolean;
     corrections: { id: string; reason: string; createdAt: string; actorName: string; previousValues: Record<string, unknown>; correctedValues: Record<string, unknown> }[];
   } | null;
 };
@@ -104,6 +105,10 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
   const [correctedAccount, setCorrectedAccount] = useState("");
   const [correctedRemarks, setCorrectedRemarks] = useState("");
   const [activeCurrencies, setActiveCurrencies] = useState<{ code: string; name: string }[]>([]);
+  const [remittance, setRemittance] = useState<File | null>(null);
+  const [remittanceBusy, setRemittanceBusy] = useState(false);
+  const [remittanceError, setRemittanceError] = useToastState("error");
+  const [remittanceInputKey, setRemittanceInputKey] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -126,6 +131,23 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
 
   if (error) return <div className="payment-page"><div className="payment-alert" role="alert">{error}</div><Link href="/payment-requests" className="payment-back"><ArrowLeft size={15} /> Payment requests</Link></div>;
   if (!item) return <div className="payment-page"><LoadingState label="Loading payment request…" /></div>;
+  async function uploadRemittance(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!remittance || remittanceBusy) return;
+    setRemittanceBusy(true); setRemittanceError("");
+    try {
+      const form = new FormData(); form.set("proof", remittance);
+      const response = await fetch(`/api/ap/payments/${id}/remittances`, { method: "POST", body: form });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to upload remittance.");
+      setRemittance(null); setRemittanceInputKey((key) => key + 1);
+      const refreshed = await fetch(`/api/payment-requests/${id}`);
+      const updated = await refreshed.json();
+      if (!refreshed.ok) throw new Error("Remittance was uploaded, but the page could not be refreshed. Reload before retrying.");
+      setItem(updated); toast.success("Remittance uploaded.");
+    } catch (reason) { setRemittanceError(reason instanceof Error ? reason.message : "Unable to upload remittance."); }
+    finally { setRemittanceBusy(false); }
+  }
   async function performAction(action: string, requiresComment = false) {
     if (requiresComment && !workflowComment.trim()) {
       setWorkflowError(COMMENT_REQUIRED);
@@ -212,6 +234,7 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
         <div><span className="eyebrow">{item.transactionId}</span><h1>{item.vendorName || "Payment request"}</h1><p>{item.description || "Payment request details and status history."}</p></div>
         <div className="payment-detail-actions"><span className={`status-pill status-${item.statusLabel.toLowerCase().replaceAll(" ", "-")}`}>{item.statusLabel}</span>{canEdit && item.requestorId === currentUserId && ["DRAFT", "NEEDS_INFORMATION"].includes(item.status) && <Link className="button button-primary" href={`/payment-requests/${id}/edit`}><PencilLine size={15} /> {item.status === "DRAFT" ? "Edit draft" : "Update & resubmit"}</Link>}</div>
       </div>
+      {canReview && item.status === "APPROVED" && <section className="panel payment-detail-card"><div className="panel-heading"><div><h2>Record payment and remittance</h2><p>This invoice is approved and waiting for payment. Once the payment has been made outside PayTriva, record its details here. Remittance can be added now or later.</p></div><Link className="button button-primary" href={`/workspace/payables/payments/${id}`}>Record external payment</Link></div></section>}
       {item.paymentSchedule && <section className="panel payment-detail-card"><div className="panel-heading"><div><h2>Payment schedule</h2><p>Scheduled on JSAN&apos;s Wednesday cycle (submission + 7 days minimum). The scheduled date is kept separate from the original invoice due date, which is never changed.</p></div>{item.paymentSchedule.riskStatus === "AT_RISK" && <span className="category-tag cat-risk">At risk</span>}</div><dl className="payment-data-grid"><div><dt>Scheduled payment date</dt><dd>{item.paymentSchedule.plannedDate || "Not scheduled"}{item.paymentSchedule.autoScheduled ? " (auto)" : item.paymentSchedule.plannedDate ? " (manual)" : ""}</dd></div><div><dt>Earliest eligible date</dt><dd>{item.paymentSchedule.earliestEligibleDate || "—"}</dd></div><div><dt>Invoice due date</dt><dd>{item.dueDate || "—"}</dd></div><div><dt>Risk status</dt><dd>{item.paymentSchedule.riskStatus === "AT_RISK" ? "At risk — cannot meet due date" : "On track"}</dd></div><div><dt>Schedule remarks</dt><dd>{item.paymentSchedule.remarks || "—"}</dd></div></dl></section>}
       {item.scheduleHistory.length > 0 && <section className="panel payment-detail-card"><div className="panel-heading"><div><h2>Scheduling history</h2><p>Every scheduling calculation and change is retained for audit.</p></div></div><ul className="schedule-history">{item.scheduleHistory.map((entry) => <li key={entry.id}><div className="schedule-history-head"><strong>{entry.action.replaceAll("_", " ")}</strong><small>{new Date(entry.createdAt).toLocaleString()}</small></div><p>{entry.note || "—"}</p><small>{entry.scheduledDate ? `Scheduled ${entry.scheduledDate}` : "Cleared"}{entry.earliestEligibleDate ? ` · Earliest ${entry.earliestEligibleDate}` : ""}{entry.riskStatus ? ` · ${entry.riskStatus === "AT_RISK" ? "At risk" : "On track"}` : ""} · by {entry.actorName}</small></li>)}</ul></section>}
       {item.status === "NEEDS_INFORMATION" && item.requestorId === currentUserId && item.clarificationRequests.filter((entry) => !entry.resolvedAt).map((entry) => (
@@ -288,7 +311,9 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
           <div><dt>Processed by</dt><dd>{item.paymentConfirmation.processedBy.fullName}</dd></div>
           <div><dt>Remarks</dt><dd>{item.paymentConfirmation.remarks || "—"}</dd></div>
         </dl>
-        {item.paymentConfirmation.proofDocument && <div className="payment-doc-item"><FileText size={18} /><div><strong>{item.paymentConfirmation.proofDocument.filename}</strong><small>Payment proof · {(item.paymentConfirmation.proofDocument.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div><a className="button button-secondary" href={`/api/payment-documents/${item.paymentConfirmation.proofDocument.id}`}><ArrowDownToLine size={15} /> Download proof</a></div>}
+        <p><strong>Remittance: {item.paymentConfirmation.proofPending ? "Pending upload" : "Uploaded"}</strong></p>
+        {item.documents.filter((document) => document.kind === "PAYMENT_PROOF").map((document) => <div key={document.id}><div className="payment-doc-item"><FileText size={18} /><div><strong>{document.filename}</strong><small>Payment proof · {(document.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div><a className="button button-secondary" href={`/api/payment-documents/${document.id}`}><ArrowDownToLine size={15} /> Download proof</a></div><PaymentDocumentViewer document={document} /></div>)}
+        {canReview && <form onSubmit={(event) => void uploadRemittance(event)}><label className="payment-field"><span>Add remittance / payment proof (PDF, JPG, PNG)</span><input key={remittanceInputKey} required type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(event) => setRemittance(event.target.files?.[0] ?? null)} /></label>{remittanceError && <div className="payment-alert" role="alert">{remittanceError}</div>}<button className="button button-secondary" type="submit" disabled={!remittance || remittanceBusy}><UploadCloud size={15} /> {remittanceBusy ? "Uploading…" : "Upload remittance"}</button></form>}
         {!!item.paymentConfirmation.corrections.length && <div className="payment-correction-history"><h3>Payment corrections</h3>{item.paymentConfirmation.corrections.map((correction) => <article className="workflow-comment" key={correction.id}><strong>{correction.actorName} · {new Date(correction.createdAt).toLocaleString()}</strong><p>{correction.reason}</p><small>Previous and corrected values are preserved in the audit record.</small></article>)}</div>}
       </section>}
       {correctionOpen && item.paymentConfirmation && <section className="panel payment-form-section correction-form-panel">

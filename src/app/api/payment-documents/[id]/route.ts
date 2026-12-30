@@ -36,7 +36,7 @@ export async function GET(_request: Request, context: RouteContext) {
   try {
     const bytes = await readPrivateDocument(document.storageKey);
     const preview = new URL(_request.url).searchParams.get("preview") === "1" &&
-      (document.mimeType === "application/pdf" || document.mimeType === "image/jpeg");
+      (document.mimeType === "application/pdf" || document.mimeType === "image/jpeg" || document.mimeType === "image/png");
     const body = new ArrayBuffer(bytes.byteLength);
     new Uint8Array(body).set(bytes);
     return new NextResponse(body, {

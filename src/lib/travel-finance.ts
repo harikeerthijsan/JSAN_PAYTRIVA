@@ -99,7 +99,7 @@ export function serializeTransaction(transaction: TransactionWithRelations, canR
   const allocated = transaction.allocations.reduce((sum, allocation) => sum.plus(allocation.amount), new Prisma.Decimal(0));
   const confirmation = transaction.paymentConfirmation ?? null;
   const authoritative = confirmation
-    ? { amount: confirmation.amountPaid.toString(), currencyCode: confirmation.currencyCode, paymentDate: confirmation.actualPaymentDate.toISOString().slice(0, 10), proofHref: `/api/payment-documents/${confirmation.proofDocumentId}`, paymentReference: confirmation.paymentReference }
+    ? { amount: confirmation.amountPaid.toString(), currencyCode: confirmation.currencyCode, paymentDate: confirmation.actualPaymentDate.toISOString().slice(0, 10), proofHref: confirmation.proofDocumentId ? `/api/payment-documents/${confirmation.proofDocumentId}` : null, paymentReference: confirmation.paymentReference }
     : null;
   let discrepancy: { code: string; message: string } | null = null;
   if (confirmation) {

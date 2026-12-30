@@ -22,6 +22,7 @@ type Item = {
   statusLabel: string;
   canApprove: boolean;
   canRejectAsAp: boolean;
+  remittancePending: boolean;
 };
 
 type Options = { projects: { id: string; name: string }[] };
@@ -177,7 +178,7 @@ export function PaymentRequestList({ canCreate, canReadAll, canExport = false, c
               <td>{item.invoiceAmount && item.currency ? `${item.currency.symbol} ${displayAmount(item.invoiceAmount, item.currency.code, item.currency.decimalPlaces)}` : "—"}</td>
               <td>{item.invoiceAmountUsd ? displayAmount(item.invoiceAmountUsd, "USD") : "—"}</td>
               <td>{item.dueDate ?? "—"}</td><td>{item.submittedAt ? new Date(item.submittedAt).toLocaleDateString() : "—"}</td><td>{item.requestor.fullName}</td>
-              <td><span className={`status-pill status-${item.statusLabel.toLowerCase().replaceAll(" ", "-")}`}>{item.statusLabel}</span></td>
+              <td><span className={`status-pill status-${item.statusLabel.toLowerCase().replaceAll(" ", "-")}`}>{item.statusLabel}</span>{item.remittancePending && <small>Remittance pending</small>}</td>
               <td>{canCreate && item.statusLabel === "Draft" ? <Link className="table-action" href={`/payment-requests/${item.id}/edit`}>Edit</Link> : <Link className="table-action" href={`/payment-requests/${item.id}`} aria-label="View request"><ArrowRight size={16} /></Link>}</td>
             </tr>)}
               {!loading && !items.length && <tr><td className="table-empty" colSpan={(canReview || canApprove) ? 11 : 10}>No payment requests match these filters.</td></tr>}

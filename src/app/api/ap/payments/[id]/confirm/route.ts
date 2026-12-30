@@ -50,12 +50,11 @@ export async function POST(request: Request, context: RouteContext) {
       paymentAccount.length < 2 || paymentAccount.length > 180) return jsonError("Provide valid payment reference, method, and payment account details.", 400);
   const remarks = isString(raw.remarks) ? raw.remarks.trim().slice(0, 2000) : "";
   const proof = form.get("proof");
-  if (!(proof instanceof File) || proof.size < 1 || proof.size > MAX_DOCUMENT_BYTES) {
-    return jsonError(`Payment proof is required and must be no larger than ${Math.floor(MAX_DOCUMENT_BYTES / 1024 / 1024)} MB.`, 400);
-  }
-  const bytes = new Uint8Array(await proof.arrayBuffer());
-  const mimeType = validatePaymentProof(proof.name, proof.type || "application/octet-stream", bytes);
-  if (!mimeType) return jsonError("Payment proof must be a valid PDF, JPG/JPEG, or PNG file.", 400);
+  if (proof !== null && (!(proof instanceof File) || proof.size < 1 || proof.size > MAX_DOCUMENT_BYTES)) return jsonError(`Payment proof must be no larger than ${Math.floor(MAX_DOCUMENT_BYTES / 1024 / 1024)} MB.`, 400);
+  const proofFile = proof instanceof File ? proof : null;
+  const bytes = proofFile ? new Uint8Array(await proofFile.arrayBuffer()) : null;
+  const mimeType = proofFile && bytes ? validatePaymentProof(proofFile.name, proofFile.type || "application/octet-stream", bytes) : null;
+  if (proofFile && !mimeType) return jsonError("Payment proof must be a valid PDF, JPG/JPEG, or PNG file.", 400);
   const { id } = await context.params;
   let storageKey: string | null = null;
   try {
@@ -67,7 +66,7 @@ export async function POST(request: Request, context: RouteContext) {
     if (requestInfo.status !== PaymentStatus.APPROVED) return jsonError("Only approved, unpaid requests can be confirmed as paid.", 409);
 
     await ensureFrankfurterRate(currencyCode, actualPaymentDate);
-    storageKey = await savePrivateDocument(bytes, extname(proof.name).toLowerCase());
+    if (proofFile && bytes) storageKey = await savePrivateDocument(bytes, extname(proofFile.name).toLowerCase());
     const outcome = await db.$transaction(async (tx) => {
       const current = await tx.paymentRequest.findUnique({
         where: { id },
@@ -84,18 +83,18 @@ export async function POST(request: Request, context: RouteContext) {
         data: { status: PaymentStatus.PAID },
       });
       if (changed.count !== 1) return { response: jsonError("This request has already been paid or its status changed.", 409) };
-      const document = await tx.paymentDocument.create({
+      const document = proofFile && bytes && mimeType && storageKey ? await tx.paymentDocument.create({
         data: {
           requestId: id,
           ownerId: auth.user.id,
           kind: DocumentKind.PAYMENT_PROOF,
-          filename: proof.name.slice(0, 180),
+          filename: proofFile.name.slice(0, 180),
           storageKey: storageKey!,
           mimeType,
           sizeBytes: bytes.byteLength,
         },
         select: { id: true, filename: true, mimeType: true, sizeBytes: true },
-      });
+      }) : null;
       const amountPaidUsd = new Prisma.Decimal(amountPaidValue).mul(rate.usdPerUnit);
       const confirmation = await tx.paymentConfirmation.create({
         data: {
@@ -110,7 +109,7 @@ export async function POST(request: Request, context: RouteContext) {
           paymentMethod,
           paymentAccount,
           remarks: remarks || null,
-          proofDocumentId: document.id,
+          proofDocumentId: document?.id ?? null,
           processedById: auth.user.id,
         },
         select: { id: true, amountPaid: true, currencyCode: true, amountPaidUsd: true, actualPaymentDate: true, paymentReference: true },
@@ -122,14 +121,14 @@ export async function POST(request: Request, context: RouteContext) {
           action: "PAYMENT_CONFIRMED",
           fromStatus: PaymentStatus.APPROVED,
           toStatus: PaymentStatus.PAID,
-          description: `Manual payment confirmed. Reference ${paymentReference}.`,
+          description: `Manual payment confirmed. Reference ${paymentReference}.${document ? "" : " Remittance pending."}`,
         },
       });
       const { ip, userAgent } = auditContext(request);
       await recordAudit(tx, {
         actorId: auth.user.id, actorName: auth.user.fullName, action: "PAYMENT_CONFIRMED",
         entityType: "PAYMENT_REQUEST", entityId: id, summary: `Paid ${amountPaidValue} ${currencyCode} (ref ${paymentReference}).`,
-        previousValue: { status: PaymentStatus.APPROVED }, newValue: { status: PaymentStatus.PAID, amountPaidUsd: amountPaidUsd.toString() }, ip, userAgent,
+        previousValue: { status: PaymentStatus.APPROVED }, newValue: { status: PaymentStatus.PAID, amountPaidUsd: amountPaidUsd.toString(), proofPending: !document }, ip, userAgent,
       });
       const eventKey = notificationEventKey(id, "payment_paid", actualPaymentDate);
       await queueNotification(tx, {
@@ -161,7 +160,7 @@ export async function POST(request: Request, context: RouteContext) {
       return { confirmation, document };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     if ("response" in outcome) {
-      await removePrivateDocument(storageKey);
+      if (storageKey) await removePrivateDocument(storageKey);
       storageKey = null;
       return outcome.response;
     }
