@@ -3610,3 +3610,8 @@ form[data-submitted="true"] .input-wrap input:invalid { background-color: transp
 .document-comparison-table th, .document-comparison-table td { padding: 8px; border-bottom: 1px solid #dce5f0; vertical-align: top; }
 .document-comparison-table small { display: block; margin-top: 4px; color: #60718b; overflow-wrap: anywhere; }
 .document-comparison-difference { background: #fff3db; color: #7c4100; }
+.payment-document-tabs { margin-top: 16px; }
+.payment-document-tab-list { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #dbe5f1; }
+.payment-document-tab-list button { border: 1px solid #dbe5f1; border-bottom: 0; border-radius: 7px 7px 0 0; background: #f5f8fc; color: #425671; padding: 9px 12px; cursor: pointer; overflow-wrap: anywhere; max-width: 100%; }
+.payment-document-tab-list button[aria-selected="true"] { background: white; color: #1d4ed8; font-weight: 700; border-color: #9db7df; }
+.payment-document-tab-list button:focus-visible { outline: 2px solid #245cd4; outline-offset: 2px; }
