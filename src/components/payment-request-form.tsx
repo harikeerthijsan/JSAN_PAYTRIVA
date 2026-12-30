@@ -10,6 +10,7 @@ import { normalizeVendorName } from "@/lib/vendor-names";
 import { LoadingState, toast, useToastState } from "@/components/toast";
 import { DocumentComparison } from "@/components/document-comparison";
 import { isDocumentAnalysis, type DocumentAnalysis, type DocumentField } from "@/lib/document-comparison";
+import { DOCUMENT_LANGUAGES, isDocumentLanguage, type DocumentLanguage } from "@/lib/document-languages";
 
 type VendorOption = { key: string; name: string; uses: number };
 
@@ -47,9 +48,11 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   const [masters, setMasters] = useState<MasterData>({ entities: [], currencies: [], costCenters: [], projects: [], rates: [] });
   const [documents, setDocuments] = useState<DocumentInfo[]>([]);
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [documentLanguage, setDocumentLanguage] = useState<DocumentLanguage>("auto");
   const [draftId, setDraftId] = useState(requestId ?? "");
   const [previewAnalyses, setPreviewAnalyses] = useState<Record<string, DocumentAnalysis>>({});
   const invoiceReadVersion = useRef(0);
+  const selectedAttachmentKeys = useRef(new Set<string>());
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [message, setMessage] = useToastState("error");
@@ -161,6 +164,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     const formData = new FormData();
     formData.set("file", file);
     formData.set("kind", kind);
+    formData.set("language", documentLanguage);
     const response = await fetch(`/api/payment-requests/${id}/documents${replaceExisting ? "?replace=1" : ""}`, { method: "POST", body: formData });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? `Unable to upload ${file.name}.`);
@@ -188,20 +192,20 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   }, []);
 
   const fileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
-  async function fillFromInvoice(file: File, fillEmpty = true) {
-    const version = fillEmpty ? ++invoiceReadVersion.current : 0;
+  async function fillFromInvoice(file: File, isInvoice = true) {
+    const version = isInvoice ? ++invoiceReadVersion.current : 0;
     setReading(true);
     setReaderMessage("");
     try {
-      const body = new FormData(); body.append("file", file);
+      const body = new FormData(); body.append("file", file); body.append("language", documentLanguage);
       const response = await fetch("/api/invoice-reader", { method: "POST", body });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "The document could not be read.");
       if (!isDocumentAnalysis(result.analysis)) throw new Error("The extraction result could not be read.");
-      if (fillEmpty && version !== invoiceReadVersion.current) return;
+      if ((isInvoice && version !== invoiceReadVersion.current) || (!isInvoice && !selectedAttachmentKeys.current.has(fileKey(file)))) return;
       const analysis = result.analysis;
       setPreviewAnalyses((current) => ({ ...current, [fileKey(file)]: analysis }));
-      if (fillEmpty) {
+      {
         setValues((current) => {
           const next = { ...current };
           for (const [key] of READABLE_FIELDS) {
@@ -218,7 +222,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
       }
       setReaderMessage(`${file.name}: ${analysis.note}`);
     } catch (reason) {
-      if (!fillEmpty || version === invoiceReadVersion.current) setReaderMessage(reason instanceof Error ? reason.message : "The document could not be read.");
+      if (!isInvoice || version === invoiceReadVersion.current) setReaderMessage(reason instanceof Error ? reason.message : "The document could not be read.");
     } finally { setReading(false); }
   }
 
@@ -417,6 +421,8 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
         </section>
         <section className="panel payment-form-section">
           <div className="payment-section-title"><span>04</span><div><h2>Invoice &amp; attachments</h2><p>PDF, XLS, XLSX, and JPG/JPEG · up to 20 MB per file and 50 MB total.</p></div></div>
+          <label>Document language <select value={documentLanguage} disabled={Boolean(invoiceFile) || attachmentFiles.length > 0 || busy} onChange={(event) => { if (isDocumentLanguage(event.target.value)) setDocumentLanguage(event.target.value); }}>{DOCUMENT_LANGUAGES.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}</select></label>
+          <p>Automatic reading supports English, French, German and Spanish. Select a language before choosing files for focused OCR; clear selected files to change it. Other languages require manual review.</p>
           {readerEnabled && invoiceFile && /\.(pdf|jpe?g)$/i.test(invoiceFile.name) && (
             <div className="invoice-reader-bar">
               <span><Sparkles size={15} /> Fill the empty fields above from <strong>{invoiceFile.name}</strong>?</span>
@@ -431,7 +437,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
             </label>
             <label className="payment-upload">
               <Plus size={22} /><strong>Additional attachments</strong><small>Optional supporting documents</small>
-              <input type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const files = Array.from(event.target.files ?? []); setAttachmentFiles((current) => [...current, ...files]); void (async () => { for (const file of files) if (readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) await fillFromInvoice(file, false); })(); }} />
+              <input type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const files = Array.from(event.target.files ?? []); for (const file of files) selectedAttachmentKeys.current.add(fileKey(file)); setAttachmentFiles((current) => [...current, ...files]); void (async () => { for (const file of files) if (readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) await fillFromInvoice(file, false); })(); }} />
             </label>
           </div>
           <p>Review each suggestion. Use the document value or enter the actual value in the form. Any remaining differences will be shown to reviewers. Total payable is calculated from invoice value and tax.</p>
@@ -444,7 +450,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
             {invoiceDocument && <div className="payment-file-item"><FileText size={17} /><span><strong>{invoiceFile ? `${invoiceDocument.filename} (uploaded)` : invoiceDocument.filename}</strong><small>Invoice · {(invoiceDocument.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label="Remove invoice" onClick={() => void removeDocument(invoiceDocument)}><Trash2 size={16} /></button></div>}
             {invoiceFile && <div className="payment-file-item"><FileText size={17} /><span><strong>{invoiceFile.name}</strong><small>Selected invoice · {(invoiceFile.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label="Clear selected invoice" onClick={() => { invoiceReadVersion.current += 1; setInvoiceFile(null); }}><Trash2 size={16} /></button></div>}
             {attachmentDocuments.map((document) => <div className="payment-file-item" key={document.id}><FileText size={17} /><span><strong>{document.filename}</strong><small>Attachment · {(document.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label={`Remove ${document.filename}`} onClick={() => void removeDocument(document)}><Trash2 size={16} /></button></div>)}
-            {attachmentFiles.map((file, index) => <div className="payment-file-item" key={`${file.name}-${index}`}><FileText size={17} /><span><strong>{file.name}</strong><small>Selected attachment · {(file.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setAttachmentFiles((current) => current.filter((_, currentIndex) => currentIndex !== index))}><Trash2 size={16} /></button></div>)}
+            {attachmentFiles.map((file, index) => <div className="payment-file-item" key={`${file.name}-${index}`}><FileText size={17} /><span><strong>{file.name}</strong><small>Selected attachment · {(file.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => { selectedAttachmentKeys.current.delete(fileKey(file)); setAttachmentFiles((current) => current.filter((_, currentIndex) => currentIndex !== index)); }}><Trash2 size={16} /></button></div>)}
           </div>
         </section>
         <div className="payment-form-actions"><Link className="button button-secondary" href="/payment-requests" onClick={(event) => void leaveForm(event, "/payment-requests")}>Cancel</Link><button className="button button-secondary" type="button" disabled={busy} aria-busy={busy && savingAs === "draft"} onClick={() => void save({ preventDefault() {} }, "draft")}><Save size={16} /> Save draft</button><button className="button button-primary" type="submit" disabled={busy} aria-busy={busy && savingAs === "submit"}><Send size={15} /> {busy && savingAs === "submit" ? "Submitting…" : "Submit request"}</button></div>

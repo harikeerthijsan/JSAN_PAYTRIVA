@@ -8,6 +8,7 @@ import { MAX_DOCUMENT_BYTES, MAX_DOCUMENT_COUNT, MAX_TOTAL_UPLOAD_BYTES, removeP
 import { auditContext, recordAudit } from "@/lib/audit";
 import { analyzeDocument } from "@/lib/document-extraction";
 import { Prisma } from "@/generated/prisma/client";
+import { isDocumentLanguage } from "@/lib/document-languages";
 
 type RouteContext = { params: Promise<{ id: string }> };
 class UploadConflict extends Error {}
@@ -28,6 +29,8 @@ export async function POST(request: Request, context: RouteContext) {
   }
   const file = formData.get("file");
   const rawKind = formData.get("kind");
+  const language = formData.get("language") ?? "eng";
+  if (!isDocumentLanguage(language)) return jsonError("Unsupported document language.", 400);
   if (rawKind !== "INVOICE" && rawKind !== "ATTACHMENT") return jsonError("Document kind must be INVOICE or ATTACHMENT.", 400);
   const kind = rawKind === "ATTACHMENT" ? DocumentKind.ATTACHMENT : DocumentKind.INVOICE;
   if (!(file instanceof File)) return jsonError("Choose a file to upload.", 400);
@@ -50,7 +53,7 @@ export async function POST(request: Request, context: RouteContext) {
   const extension = extname(file.name).toLowerCase();
   let storageKey: string | null = null;
   try {
-    const analysis = await analyzeDocument(bytes, mimeType);
+    const analysis = await analyzeDocument(bytes, mimeType, language);
     storageKey = await savePrivateDocument(bytes, extension);
     const { ip, userAgent } = auditContext(request);
     const saved = await db.$transaction(async (tx) => {
