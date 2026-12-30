@@ -429,7 +429,10 @@ test("payment requests persist drafts, securely submit documents, isolate users,
   const apDetail = await api(`/api/payment-requests/${draft.id}`, ap.cookie).then((response) => response.json());
   assert.equal(apDetail.paymentConfirmation.proofPending, false);
   assert.equal(apDetail.paymentConfirmation.proofDocument.id, remittance.id);
+  assert.equal(apDetail.paymentConfirmation.amountPaid, "105.25");
+  assert.equal(apDetail.paymentConfirmation.paymentReference, `PAY-${suffix}`);
   assert.equal(apDetail.documents.filter((document: { kind: string }) => document.kind === "PAYMENT_PROOF").length, 2);
+  assert.equal(apDetail.history.filter((entry: { action: string }) => entry.action === "PAYMENT_REMITTANCE_ADDED").length, 2);
   const updatedList = await api("/api/payment-requests?status=PAID", ap.cookie).then((response) => response.json());
   assert.equal(updatedList.items.find((item: { id: string }) => item.id === draft.id)?.remittancePending, false);
   const requestorProofDetail = await api(`/api/payment-requests/${draft.id}`, requestor.cookie).then((response) => response.json());
