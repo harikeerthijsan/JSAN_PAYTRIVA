@@ -8,7 +8,7 @@ import { addDecimalValues, formatDecimal, multiplyToFixed } from "@/lib/payment-
 import { useConfirm } from "@/components/confirm-dialog";
 import { normalizeVendorName } from "@/lib/vendor-names";
 import { LoadingState, toast, useToastState } from "@/components/toast";
-import { DocumentComparison } from "@/components/document-comparison";
+import { PaymentDocumentReviewTabs, type ReviewDocument } from "@/components/payment-document-review-tabs";
 import { isDocumentAnalysis, type DocumentAnalysis, type DocumentField } from "@/lib/document-comparison";
 import { DOCUMENT_LANGUAGES, isDocumentLanguage, type DocumentLanguage } from "@/lib/document-languages";
 
@@ -51,6 +51,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   const [documentLanguage, setDocumentLanguage] = useState<DocumentLanguage>("auto");
   const [draftId, setDraftId] = useState(requestId ?? "");
   const [previewAnalyses, setPreviewAnalyses] = useState<Record<string, DocumentAnalysis>>({});
+  const [previewStatus, setPreviewStatus] = useState<Record<string, "queued" | "reading" | "failed" | "done">>({});
   const invoiceReadVersion = useRef(0);
   const selectedAttachmentKeys = useRef(new Set<string>());
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
@@ -160,6 +161,10 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     } else if (field !== "totalPayable") setField(field, value);
   }
 
+  function editDocumentValue(field: DocumentField, value: string) {
+    if (field !== "billTo" && field !== "currencyCode" && field !== "totalPayable") setField(field, value);
+  }
+
   async function uploadFile(id: string, file: File, kind: "INVOICE" | "ATTACHMENT", replaceExisting = false): Promise<DocumentInfo> {
     const formData = new FormData();
     formData.set("file", file);
@@ -193,7 +198,9 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
 
   const fileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
   async function fillFromInvoice(file: File, isInvoice = true) {
+    if (!isInvoice && !selectedAttachmentKeys.current.has(fileKey(file))) return;
     const version = isInvoice ? ++invoiceReadVersion.current : 0;
+    setPreviewStatus((current) => ({ ...current, [fileKey(file)]: "reading" }));
     setReading(true);
     setReaderMessage("");
     try {
@@ -205,6 +212,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
       if ((isInvoice && version !== invoiceReadVersion.current) || (!isInvoice && !selectedAttachmentKeys.current.has(fileKey(file)))) return;
       const analysis = result.analysis;
       setPreviewAnalyses((current) => ({ ...current, [fileKey(file)]: analysis }));
+      setPreviewStatus((current) => ({ ...current, [fileKey(file)]: analysis.status === "failed" ? "failed" : "done" }));
       {
         setValues((current) => {
           const next = { ...current };
@@ -222,11 +230,13 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
       }
       setReaderMessage(`${file.name}: ${analysis.note}`);
     } catch (reason) {
+      setPreviewStatus((current) => ({ ...current, [fileKey(file)]: "failed" }));
       if (!isInvoice || version === invoiceReadVersion.current) setReaderMessage(reason instanceof Error ? reason.message : "The document could not be read.");
     } finally { setReading(false); }
   }
 
   const typedVendorKey = values.vendorName.trim() ? normalizeVendorName(values.vendorName) : "";
+  const analysisBusy = [invoiceFile, ...attachmentFiles].some((file) => file && ["reading", "queued"].includes(previewStatus[fileKey(file)] ?? ""));
   const knownVendor = typedVendorKey ? vendors.find((vendor) => vendor.key === typedVendorKey) : undefined;
   const vendorSuggestion = knownVendor && knownVendor.name !== values.vendorName.trim() ? knownVendor : undefined;
 
@@ -274,6 +284,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
 
   async function save(event: { preventDefault(): void }, action: "draft" | "submit") {
     event.preventDefault();
+    if (busy || analysisBusy) return;
     setBusy(true);
     setSavingAs(action);
     setMessage("");
@@ -305,7 +316,13 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
         setInvoiceFile(null);
       }
       const attachments = documents.filter((document) => document.kind === "ATTACHMENT");
-      for (const file of attachmentFiles) attachments.push(await uploadFile(id, file, "ATTACHMENT"));
+      for (const file of attachmentFiles) {
+        const uploaded = await uploadFile(id, file, "ATTACHMENT");
+        attachments.push(uploaded);
+        setDocuments((current) => [...current, uploaded]);
+        setAttachmentFiles((current) => current.filter((candidate) => candidate !== file));
+        selectedAttachmentKeys.current.delete(fileKey(file));
+      }
       setDocuments((current) => [...current.filter((document) => document.kind !== "ATTACHMENT"), ...attachments]);
       setAttachmentFiles([]);
 
@@ -433,18 +450,19 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
           <div className="payment-upload-grid">
             <label className="payment-upload">
               <UploadCloud size={22} /><strong>Invoice document *</strong><small>Upload a PDF, spreadsheet, or JPG image</small>
-              <input type="file" accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const file = event.target.files?.[0] ?? null; setInvoiceFile(file); invoiceReadVersion.current += 1; if (file && readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) void fillFromInvoice(file); }} />
+              <input type="file" disabled={busy} accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const file = event.target.files?.[0] ?? null; setInvoiceFile(file); invoiceReadVersion.current += 1; if (file && readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) void fillFromInvoice(file); }} />
             </label>
             <label className="payment-upload">
               <Plus size={22} /><strong>Additional attachments</strong><small>Optional supporting documents</small>
-              <input type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const files = Array.from(event.target.files ?? []); for (const file of files) selectedAttachmentKeys.current.add(fileKey(file)); setAttachmentFiles((current) => [...current, ...files]); void (async () => { for (const file of files) if (readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) await fillFromInvoice(file, false); })(); }} />
+              <input type="file" multiple disabled={busy} accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const files = Array.from(event.target.files ?? []); for (const file of files) selectedAttachmentKeys.current.add(fileKey(file)); setAttachmentFiles((current) => [...current, ...files]); setPreviewStatus((current) => { const next = { ...current }; for (const file of files) if (readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) next[fileKey(file)] = "queued"; return next; }); event.target.value = ""; void (async () => { for (const file of files) if (readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) await fillFromInvoice(file, false); })(); }} />
             </label>
           </div>
           <p>Review each suggestion. Use the document value or enter the actual value in the form. Any remaining differences will be shown to reviewers. Total payable is calculated from invoice value and tax.</p>
-          {invoiceFile && <DocumentComparison filename={invoiceFile.name} analysis={previewAnalyses[fileKey(invoiceFile)] ?? null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} />}
-          {!invoiceFile && invoiceDocument && <DocumentComparison filename={invoiceDocument.filename} analysis={isDocumentAnalysis(invoiceDocument.analysis) ? invoiceDocument.analysis : null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} />}
-          {attachmentDocuments.map((document) => <DocumentComparison key={document.id} filename={document.filename} analysis={isDocumentAnalysis(document.analysis) ? document.analysis : null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} />)}
-          {attachmentFiles.map((file, index) => <DocumentComparison key={`${fileKey(file)}:${index}`} filename={file.name} analysis={previewAnalyses[fileKey(file)] ?? null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} />)}
+          <PaymentDocumentReviewTabs documents={[
+            ...(invoiceFile ? [{ key: `invoice:${fileKey(invoiceFile)}`, filename: invoiceFile.name, kind: "Invoice" as const, file: invoiceFile, analysis: previewAnalyses[fileKey(invoiceFile)] ?? null, status: previewStatus[fileKey(invoiceFile)] === "done" ? undefined : previewStatus[fileKey(invoiceFile)] }] : invoiceDocument ? [{ key: invoiceDocument.id, filename: invoiceDocument.filename, kind: "Invoice" as const, document: invoiceDocument, analysis: isDocumentAnalysis(invoiceDocument.analysis) ? invoiceDocument.analysis : null }] : []),
+            ...attachmentDocuments.map((document) => ({ key: document.id, filename: document.filename, kind: "Attachment" as const, document, analysis: isDocumentAnalysis(document.analysis) ? document.analysis : null })),
+            ...attachmentFiles.map((file, index) => ({ key: `attachment:${fileKey(file)}:${index}`, filename: file.name, kind: "Attachment" as const, file, analysis: previewAnalyses[fileKey(file)] ?? null, status: previewStatus[fileKey(file)] === "done" ? undefined : previewStatus[fileKey(file)] })),
+          ]} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} onEdit={editDocumentValue} busy={busy} onRetry={(document: ReviewDocument) => { if (document.file) void fillFromInvoice(document.file, document.kind === "Invoice"); }} />
           {errors.invoiceDocumentId && <small className="field-error">{errors.invoiceDocumentId}</small>}
           <div className="payment-file-list">
             {invoiceDocument && <div className="payment-file-item"><FileText size={17} /><span><strong>{invoiceFile ? `${invoiceDocument.filename} (uploaded)` : invoiceDocument.filename}</strong><small>Invoice · {(invoiceDocument.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label="Remove invoice" onClick={() => void removeDocument(invoiceDocument)}><Trash2 size={16} /></button></div>}
@@ -453,7 +471,8 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
             {attachmentFiles.map((file, index) => <div className="payment-file-item" key={`${file.name}-${index}`}><FileText size={17} /><span><strong>{file.name}</strong><small>Selected attachment · {(file.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => { selectedAttachmentKeys.current.delete(fileKey(file)); setAttachmentFiles((current) => current.filter((_, currentIndex) => currentIndex !== index)); }}><Trash2 size={16} /></button></div>)}
           </div>
         </section>
-        <div className="payment-form-actions"><Link className="button button-secondary" href="/payment-requests" onClick={(event) => void leaveForm(event, "/payment-requests")}>Cancel</Link><button className="button button-secondary" type="button" disabled={busy} aria-busy={busy && savingAs === "draft"} onClick={() => void save({ preventDefault() {} }, "draft")}><Save size={16} /> Save draft</button><button className="button button-primary" type="submit" disabled={busy} aria-busy={busy && savingAs === "submit"}><Send size={15} /> {busy && savingAs === "submit" ? "Submitting…" : "Submit request"}</button></div>
+        {analysisBusy && <p role="status">Documents are being read. Please wait before saving or submitting.</p>}
+        <div className="payment-form-actions"><Link className="button button-secondary" href="/payment-requests" onClick={(event) => void leaveForm(event, "/payment-requests")}>Cancel</Link><button className="button button-secondary" type="button" disabled={busy || analysisBusy} aria-busy={busy && savingAs === "draft"} onClick={() => void save({ preventDefault() {} }, "draft")}><Save size={16} /> Save draft</button><button className="button button-primary" type="submit" disabled={busy || analysisBusy} aria-busy={busy && savingAs === "submit"}><Send size={15} /> {busy && savingAs === "submit" ? "Submitting…" : "Submit request"}</button></div>
       </form>
     </div>
   );

@@ -103,3 +103,18 @@ jobs:
         run: docker build -t paytriva-local-review:ci .
       - name: Verify local extraction tools
         run: docker run --rm --entrypoint sh paytriva-local-review:ci -c 'command -v pdfinfo && command -v pdftotext && command -v pdftoppm && tesseract --list-langs | grep -x eng && tesseract --list-langs | grep -x fra && tesseract --list-langs | grep -x deu && tesseract --list-langs | grep -x spa && tesseract --list-langs | grep -x ita && tesseract --list-langs | grep -x por && tesseract --list-langs | grep -x nld'
+
+  document-tabs-browser:
+    name: Document tabs and previews in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --ignore-scripts playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/ui/document-tabs-check.mjs
