@@ -6,6 +6,8 @@ import { ArrowDownToLine, ArrowLeft, CalendarDays, FileText, PencilLine, Send, R
 import { useRouter } from "next/navigation";
 import { RecurringPaymentPanel } from "@/components/recurring-payment-panel";
 import { PaymentDocumentViewer } from "@/components/payment-document-viewer";
+import { DocumentComparison } from "@/components/document-comparison";
+import { isDocumentAnalysis } from "@/lib/document-comparison";
 import { LoadingState, toast, useToastState } from "@/components/toast";
 
 const COMMENT_REQUIRED = "Add a reason or comment before continuing.";
@@ -50,7 +52,8 @@ type RequestData = {
   costCenter: { code: string; name: string } | null;
   project: { name: string } | null;
   currency: { code: string; name: string; symbol: string; decimalPlaces: number } | null;
-  documents: { id: string; kind: string; filename: string; mimeType: string; sizeBytes: number; createdAt: string }[];
+  documents: { id: string; kind: string; filename: string; mimeType: string; sizeBytes: number; createdAt: string; analysis: unknown }[];
+  documentReview: { reviewedAt: string; acknowledgedDifferences: boolean } | null;
   history: { id: string; action: string; description: string | null; createdAt: string; actorName: string; statusLabel: string | null }[];
   approvalAssignments: { id: string; approverId: string; approver: { fullName: string }; threshold: { label: string }; assignedAt: string; resolvedAt: string | null }[];
   approvalComments: { id: string; action: string; content: string; createdAt: string; actor: { fullName: string } }[];
@@ -214,6 +217,12 @@ export function PaymentRequestDetails({ id, currentUserId, canEdit, canReview, c
       {item.status === "NEEDS_INFORMATION" && item.requestorId === currentUserId && item.clarificationRequests.filter((entry) => !entry.resolvedAt).map((entry) => (
         <div className="workflow-warning" key={entry.id}><MessageSquareMore size={18} /><div><strong>Clarification requested by {entry.createdBy.fullName}</strong><p>{entry.reason}</p></div></div>
       ))}
+      <section className="panel payment-detail-card document-review-summary">
+        <div className="panel-heading"><div><h2>Document comparison</h2><p>Suggestions were extracted locally and may be incomplete. Check the original document before making a decision.</p></div></div>
+        {item.documentReview && <p>Comparison recorded on submission: {new Date(item.documentReview.reviewedAt).toLocaleString()}. {item.documentReview.acknowledgedDifferences ? "The requestor acknowledged detected differences." : "Check the extraction coverage and each document below."}</p>}
+        {!item.documentReview && <p>No submission comparison was recorded for this request. Review the documents manually.</p>}
+        {[invoice, ...attachments].filter((document): document is NonNullable<typeof document> => Boolean(document)).map((document) => <DocumentComparison key={document.id} filename={document.filename} analysis={isDocumentAnalysis(document.analysis) ? document.analysis : null} values={{ vendorName: item.vendorName, billFrom: item.billFrom, billTo: item.billToEntity?.name, invoiceNumber: item.invoiceNumber, invoiceDate: item.invoiceDate, dueDate: item.dueDate, currencyCode: item.currencyCode, invoiceAmount: item.invoiceAmount, taxAmount: item.taxAmount, totalPayable: item.totalPayable }} />)}
+      </section>
       {((canReview && ["PENDING_REVIEW", "UNDER_REVIEW", "PENDING_APPROVAL", "RETURNED"].includes(item.status)) ||
         (canApprove && item.status === "PENDING_APPROVAL" && item.approvalAssignments.some((assignment) => assignment.approverId === currentUserId && !assignment.resolvedAt))) && (
         <section className="panel workflow-actions">

@@ -22,6 +22,7 @@ const optionalAmount = z
 
 export const paymentDraftSchema = z.object({
   action: z.enum(["draft", "submit"]),
+  documentReviewToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   vendorName: optionalText(200),
   description: optionalText(2000),
   billToEntityId: optionalId,

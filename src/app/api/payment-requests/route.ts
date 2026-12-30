@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { Prisma, PaymentStatus, DocumentKind } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
@@ -14,6 +15,7 @@ import { paymentDraftSchema, validateDraftFields, validateSubmission } from "@/l
 import { auditContext, recordAudit } from "@/lib/audit";
 import { ensureFrankfurterRate, findUsdRate } from "@/lib/exchange-rates";
 import { paymentRequestFilters } from "@/lib/payment-request-filters";
+import { compareDocumentFields, isDocumentAnalysis } from "@/lib/document-comparison";
 
 const pageSizeLimit = 50;
 
@@ -146,9 +148,27 @@ export async function POST(request: Request) {
       const values = input.invoiceAmount && rate
         ? calculatePaymentValues(input.invoiceAmount, input.taxAmount, rate.usdPerUnit.toString())
         : null;
+      const selectedBillTo = input.billToEntityId ? await tx.paymentEntity.findUnique({ where: { id: input.billToEntityId }, select: { name: true } }) : null;
+      const reviewValues = { ...input, billTo: selectedBillTo?.name ?? null, totalPayable: values?.totalPayable.toString() ?? null };
+      const documentReview = input.action === "submit" ? {
+        reviewedAt: new Date().toISOString(), acknowledgedDifferences: false,
+        documents: [...documents].sort((left, right) => left.id.localeCompare(right.id)).map((document) => ({
+          id: document.id, filename: document.filename, kind: document.kind,
+          status: isDocumentAnalysis(document.analysis) ? document.analysis.status : "not_analyzed",
+          note: isDocumentAnalysis(document.analysis) ? document.analysis.note : "This document was not analyzed. Review it manually.",
+          comparisons: isDocumentAnalysis(document.analysis) ? compareDocumentFields(document.analysis, reviewValues) : [],
+        })),
+      } : null;
+      const differences = documentReview?.documents.flatMap((document) => document.comparisons.filter((comparison) => !comparison.matches).map((comparison) => ({ ...comparison, filename: document.filename }))) ?? [];
+      if (differences.length && documentReview) {
+        const reviewToken = createHash("sha256").update(JSON.stringify({ requestId: `new:${access.user.id}`, documents: documentReview.documents })).digest("hex");
+        if (input.documentReviewToken !== reviewToken) return NextResponse.json({ error: "Review the differences between the documents and entered values before submitting.", code: "DOCUMENT_REVIEW_REQUIRED", differences, reviewToken }, { status: 409 });
+        documentReview.acknowledgedDifferences = true;
+      }
       const status = input.action === "submit" ? PaymentStatus.PENDING_REVIEW : PaymentStatus.DRAFT;
       const saved = await tx.paymentRequest.create({
         data: {
+          ...(documentReview ? { documentReview: documentReview as unknown as Prisma.InputJsonValue } : {}),
           transactionId: newTransactionId(),
           requestorId: access.user.id,
           status,
@@ -200,6 +220,7 @@ export async function POST(request: Request) {
           currencyCode: currency?.code ?? null,
           invoiceAmount: input.invoiceAmount ?? null,
           dueDate: input.dueDate ?? null,
+          ...(documentReview ? { documentReview: documentReview as unknown as Prisma.InputJsonValue } : {}),
         },
         ip,
         userAgent,

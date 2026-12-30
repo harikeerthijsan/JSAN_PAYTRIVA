@@ -6,8 +6,11 @@ import { jsonError, requirePermission } from "@/lib/api";
 import { validateFileType } from "@/lib/payment-file-validation";
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENT_COUNT, MAX_TOTAL_UPLOAD_BYTES, removePrivateDocument, savePrivateDocument } from "@/lib/payment-storage";
 import { auditContext, recordAudit } from "@/lib/audit";
+import { analyzeDocument } from "@/lib/document-extraction";
+import { Prisma } from "@/generated/prisma/client";
 
 type RouteContext = { params: Promise<{ id: string }> };
+class UploadConflict extends Error {}
 
 export async function POST(request: Request, context: RouteContext) {
   const auth = await requirePermission("payments:create");
@@ -47,9 +50,15 @@ export async function POST(request: Request, context: RouteContext) {
   const extension = extname(file.name).toLowerCase();
   let storageKey: string | null = null;
   try {
+    const analysis = await analyzeDocument(bytes, mimeType);
     storageKey = await savePrivateDocument(bytes, extension);
     const { ip, userAgent } = auditContext(request);
     const saved = await db.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${id} AND "requestorId" = ${auth.user.id} AND "status" IN ('DRAFT', 'NEEDS_INFORMATION') FOR UPDATE`;
+      if (!locked.length) throw new UploadConflict("The request changed while the document was being analyzed. Refresh and retry.");
+      const currentDocs = await tx.paymentDocument.findMany({ where: { requestId: id }, select: { kind: true, sizeBytes: true } });
+      if (currentDocs.length >= MAX_DOCUMENT_COUNT || currentDocs.reduce((sum, document) => sum + document.sizeBytes, 0) + bytes.byteLength > MAX_TOTAL_UPLOAD_BYTES) throw new UploadConflict("This request has reached its document count or total upload size limit.");
+      if (kind === DocumentKind.INVOICE && currentDocs.some((document) => document.kind === DocumentKind.INVOICE) && !replaceExisting) throw new UploadConflict("An invoice is already attached. Refresh and retry.");
       const document = await tx.paymentDocument.create({
         data: {
           requestId: id,
@@ -59,8 +68,9 @@ export async function POST(request: Request, context: RouteContext) {
           storageKey: storageKey!,
           mimeType,
           sizeBytes: bytes.byteLength,
+          analysis: analysis as unknown as Prisma.InputJsonValue,
         },
-        select: { id: true, kind: true, filename: true, mimeType: true, sizeBytes: true },
+        select: { id: true, kind: true, filename: true, mimeType: true, sizeBytes: true, analysis: true },
       });
       await recordAudit(tx, {
         actorId: auth.user.id,
@@ -88,6 +98,7 @@ export async function POST(request: Request, context: RouteContext) {
         console.error("Unable to clean up an unreferenced payment upload.", cleanupError);
       }
     }
+    if (error instanceof UploadConflict) return jsonError(error.message, 409);
     console.error("Unable to store a payment document.", error);
     return jsonError("The document could not be stored. Please try again.", 500);
   }
@@ -114,8 +125,11 @@ export async function DELETE(request: Request, context: RouteContext) {
   });
   if (!document) return jsonError("Document not found.", 404);
   const { ip, userAgent } = auditContext(request);
-  await db.$transaction(async (tx) => {
-    await tx.paymentDocument.delete({ where: { id: document.id } });
+  try { await db.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${id} AND "requestorId" = ${auth.user.id} AND "status" IN ('DRAFT', 'NEEDS_INFORMATION') FOR UPDATE`;
+    if (!locked.length) throw new UploadConflict("The request changed. Refresh before removing a document.");
+    const deleted = await tx.paymentDocument.deleteMany({ where: { id: document.id, requestId: id, ownerId: auth.user.id } });
+    if (deleted.count !== 1) throw new UploadConflict("The document changed. Refresh and retry.");
     await recordAudit(tx, {
       actorId: auth.user.id,
       actorName: auth.user.fullName,
@@ -127,7 +141,10 @@ export async function DELETE(request: Request, context: RouteContext) {
       ip,
       userAgent,
     });
-  });
+  }); } catch (error) {
+    if (error instanceof UploadConflict) return jsonError(error.message, 409);
+    throw error;
+  }
   try {
     await removePrivateDocument(document.storageKey);
   } catch (error) {
