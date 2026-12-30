@@ -9,7 +9,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { normalizeVendorName } from "@/lib/vendor-names";
 import { LoadingState, toast, useToastState } from "@/components/toast";
 import { DocumentComparison } from "@/components/document-comparison";
-import { isDocumentAnalysis, type DocumentAnalysis } from "@/lib/document-comparison";
+import { isDocumentAnalysis, type DocumentAnalysis, type DocumentField } from "@/lib/document-comparison";
 
 type VendorOption = { key: string; name: string; uses: number };
 
@@ -140,6 +140,21 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   function setField<K extends keyof FormValues>(field: K, value: FormValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: "" }));
+  }
+
+  function canApplyDocumentValue(field: DocumentField, value: string) {
+    if (field === "totalPayable") return false; // This value is calculated from invoice and tax.
+    if (field === "billTo") return masters.entities.filter((entity) => entity.name.trim().toLocaleLowerCase() === value.trim().toLocaleLowerCase()).length === 1;
+    if (field === "currencyCode") return masters.currencies.some((currency) => currency.code === value);
+    return true;
+  }
+
+  function applyDocumentValue(field: DocumentField, value: string) {
+    if (!canApplyDocumentValue(field, value)) return;
+    if (field === "billTo") {
+      const entity = masters.entities.find((item) => item.name.trim().toLocaleLowerCase() === value.trim().toLocaleLowerCase());
+      if (entity) setField("billToEntityId", entity.id);
+    } else if (field !== "totalPayable") setField(field, value);
   }
 
   async function uploadFile(id: string, file: File, kind: "INVOICE" | "ATTACHMENT", replaceExisting = false): Promise<DocumentInfo> {
@@ -419,10 +434,11 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
               <input type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const files = Array.from(event.target.files ?? []); setAttachmentFiles((current) => [...current, ...files]); void (async () => { for (const file of files) if (readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) await fillFromInvoice(file, false); })(); }} />
             </label>
           </div>
-          {invoiceFile && <DocumentComparison filename={invoiceFile.name} analysis={previewAnalyses[fileKey(invoiceFile)] ?? null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} />}
-          {!invoiceFile && invoiceDocument && <DocumentComparison filename={invoiceDocument.filename} analysis={isDocumentAnalysis(invoiceDocument.analysis) ? invoiceDocument.analysis : null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} />}
-          {attachmentDocuments.map((document) => <DocumentComparison key={document.id} filename={document.filename} analysis={isDocumentAnalysis(document.analysis) ? document.analysis : null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} />)}
-          {attachmentFiles.map((file, index) => <DocumentComparison key={`${fileKey(file)}:${index}`} filename={file.name} analysis={previewAnalyses[fileKey(file)] ?? null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} />)}
+          <p>Review each suggestion. Use the document value or enter the actual value in the form. Any remaining differences will be shown to reviewers. Total payable is calculated from invoice value and tax.</p>
+          {invoiceFile && <DocumentComparison filename={invoiceFile.name} analysis={previewAnalyses[fileKey(invoiceFile)] ?? null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} />}
+          {!invoiceFile && invoiceDocument && <DocumentComparison filename={invoiceDocument.filename} analysis={isDocumentAnalysis(invoiceDocument.analysis) ? invoiceDocument.analysis : null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} />}
+          {attachmentDocuments.map((document) => <DocumentComparison key={document.id} filename={document.filename} analysis={isDocumentAnalysis(document.analysis) ? document.analysis : null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} />)}
+          {attachmentFiles.map((file, index) => <DocumentComparison key={`${fileKey(file)}:${index}`} filename={file.name} analysis={previewAnalyses[fileKey(file)] ?? null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} canApply={canApplyDocumentValue} onApply={applyDocumentValue} />)}
           {errors.invoiceDocumentId && <small className="field-error">{errors.invoiceDocumentId}</small>}
           <div className="payment-file-list">
             {invoiceDocument && <div className="payment-file-item"><FileText size={17} /><span><strong>{invoiceFile ? `${invoiceDocument.filename} (uploaded)` : invoiceDocument.filename}</strong><small>Invoice · {(invoiceDocument.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label="Remove invoice" onClick={() => void removeDocument(invoiceDocument)}><Trash2 size={16} /></button></div>}
