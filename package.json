@@ -19,7 +19,6 @@
     "db:seed:roles": "tsx prisma/seed.ts --role-logins"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "bcryptjs": "^3.0.3",

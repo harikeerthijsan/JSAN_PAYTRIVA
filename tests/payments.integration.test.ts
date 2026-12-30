@@ -190,15 +190,32 @@ test("payment requests persist drafts, securely submit documents, isolate users,
   assert.equal(forbiddenFile.status, 404);
   assert.equal((await api(`/api/payment-documents/${uploaded.id}?preview=1`, requestor.cookie)).headers.get("content-disposition")?.startsWith("inline"), true);
 
+  // Simulate a server-generated local extraction. The entered invoice number differs;
+  // a submission must show the mismatch and bind the acknowledgment to this snapshot.
+  await db.paymentDocument.update({ where: { id: uploaded.id }, data: { analysis: {
+    version: 1, status: "read", engine: "local", analyzedAt: new Date().toISOString(), note: "Fixture",
+    fields: { invoiceNumber: { value: "SOURCE-123", evidence: "Invoice number: SOURCE-123" } },
+  } } });
+  const submitBody = { ...form, action: "submit", invoiceDocumentId: uploaded.id, attachmentIds: [] };
+  const blocked = await api(`/api/payment-requests/${draft.id}`, requestor.cookie, { method: "PATCH", body: JSON.stringify(submitBody) });
+  assert.equal(blocked.status, 409);
+  const review = await blocked.json();
+  assert.equal(review.code, "DOCUMENT_REVIEW_REQUIRED");
+  assert.equal(review.differences[0].detected, "SOURCE-123");
+  assert.equal((await api(`/api/payment-requests/${draft.id}`, secondRequestor.cookie, { method: "PATCH", body: JSON.stringify({ ...submitBody, documentReviewToken: review.reviewToken }) })).status, 404);
+  const staleReview = await api(`/api/payment-requests/${draft.id}`, requestor.cookie, { method: "PATCH", body: JSON.stringify({ ...submitBody, invoiceNumber: "CHANGED-VALUE", documentReviewToken: review.reviewToken }) });
+  assert.equal(staleReview.status, 409);
   const submitResponse = await api(`/api/payment-requests/${draft.id}`, requestor.cookie, {
-    method: "PATCH",
-    body: JSON.stringify({ ...form, action: "submit", invoiceDocumentId: uploaded.id, attachmentIds: [] }),
+    method: "PATCH", body: JSON.stringify({ ...submitBody, documentReviewToken: review.reviewToken }),
   });
   assert.equal(submitResponse.status, 200);
   assert.equal((await submitResponse.json()).status, "PENDING_REVIEW");
   const detailResponse = await api(`/api/payment-requests/${draft.id}`, requestor.cookie);
   const detail = await detailResponse.json();
   assert.equal(detail.totalPayable, "105.25");
+  assert.equal(detail.documentReview.acknowledgedDifferences, true);
+  assert.equal(detail.documentReview.documents[0].comparisons[0].detected, "SOURCE-123");
+  assert.equal((await api(`/api/payment-requests/${draft.id}`, secondRequestor.cookie)).status, 404);
   assert.equal(detail.finalValueUsd, "131.5625");
   assert.equal(detail.history.length, 2);
   const scopedNotification = await db.notification.create({

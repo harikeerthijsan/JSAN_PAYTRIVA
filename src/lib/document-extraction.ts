@@ -1,0 +1,109 @@
+import "server-only";
+import { execFile } from "node:child_process";
+import { chown, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { type DocumentAnalysis, type DocumentField, type DetectedValue } from "./document-comparison";
+
+const exec = promisify(execFile);
+const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_PAGES = 3;
+const TIMEOUT = 20_000;
+const dropPrivileges = typeof process.getuid === "function" && process.getuid() === 0;
+const options = { timeout: TIMEOUT, maxBuffer: 1024 * 1024, encoding: "utf8" as const, ...(dropPrivileges ? { uid: 65534, gid: 65534 } : {}) };
+let activeAnalyses = 0;
+
+function amount(input: string): string | null {
+  let value = input.trim().replace(/^(?:USD|EUR|GBP|INR|\$|€|£|₹)\s*/i, "").replace(/\s*(?:USD|EUR|GBP|INR)$/i, "").trim();
+  if (!/^[\d., ]+$/.test(value)) return null;
+  value = value.replace(/ /g, "");
+  if (/^\d{1,3}([,.]\d{3})+$/.test(value)) return null; // A single separator may be a decimal or a thousands mark.
+  if (/^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(value)) value = value.replace(/,/g, "");
+  else if (/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(value)) value = value.replace(/\./g, "").replace(",", ".");
+  else if (/^\d+,\d{1,2}$/.test(value)) value = value.replace(",", ".");
+  return /^\d{1,13}(?:\.\d{1,2})?$/.test(value) ? value : null;
+}
+function date(input: string): string | null {
+  const value = input.trim();
+  let year: number, month: number, day: number;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const numeric = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(value);
+  if (iso) { year = +iso[1]; month = +iso[2]; day = +iso[3]; }
+  else if (numeric) {
+    const first = +numeric[1], second = +numeric[2];
+    if (first <= 12 && second <= 12) return null; // Day/month ambiguity is not resolved by guessing.
+    year = +numeric[3]; day = first > 12 ? first : second; month = first > 12 ? second : first;
+  } else return null;
+  const formatted = `${year.toString().padStart(4, "0")}-${month.toString().padStart(2, "0")}-${day.toString().padStart(2, "0")}`;
+  const parsed = new Date(`${formatted}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === formatted ? formatted : null;
+}
+
+/** Only explicit, unique labelled values are suggested. Missing and ambiguous values stay unknown. */
+export function fieldsFromText(text: string): Partial<Record<DocumentField, DetectedValue>> {
+  const lines = text.split(/\r?\n/).map((line) => line.trim().replace(/\s+/g, " ")).filter(Boolean);
+  const specs: [DocumentField, RegExp, (value: string) => string | null][] = [
+    ["vendorName", /^(?:vendor|supplier|seller|from)\s*[:#-]\s*(.+)$/i, (v) => v.trim().slice(0, 160) || null],
+    ["billFrom", /^(?:bill from)\s*[:#-]\s*(.+)$/i, (v) => v.trim().slice(0, 160) || null],
+    ["billTo", /^(?:bill to|billed to)\s*[:#-]\s*(.+)$/i, (v) => v.trim().slice(0, 160) || null],
+    ["invoiceNumber", /^(?:invoice\s*(?:number|no\.?|#)|invoice\s*id)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/._-]{1,99})$/i, (v) => v],
+    ["invoiceDate", /^(?:invoice date|date of invoice|issued date)\s*[:#-]?\s*(.+)$/i, date],
+    ["dueDate", /^(?:due date|payment due|pay by)\s*[:#-]?\s*(.+)$/i, date],
+    ["currencyCode", /^(?:currency)\s*[:#-]?\s*(USD|EUR|GBP|INR)$/i, (v) => v.toUpperCase()],
+    ["invoiceAmount", /^(?:subtotal|sub-total|net amount|amount before tax)\s*[:#-]?\s*(.+)$/i, amount],
+    ["taxAmount", /^(?:tax amount|total tax|vat amount|total vat)\s*[:#-]?\s*(.+)$/i, amount],
+    ["totalPayable", /^(?:total payable|amount due|total due|grand total)\s*[:#-]?\s*(.+)$/i, amount],
+  ];
+  const result: Partial<Record<DocumentField, DetectedValue>> = {};
+  for (const [field, pattern, normalize] of specs) {
+    const found = lines.flatMap((line) => { const match = pattern.exec(line); const value = match ? normalize(match[1]) : null; return value ? [{ value, evidence: line.slice(0, 240) }] : []; });
+    if (found.length && new Set(found.map((v) => v.value.toLowerCase())).size === 1) result[field] = found[0];
+  }
+  return result;
+}
+
+function result(status: DocumentAnalysis["status"], note: string, fields: DocumentAnalysis["fields"] = {}): DocumentAnalysis {
+  return { version: 1, status, engine: "local", analyzedAt: new Date().toISOString(), note, fields };
+}
+
+async function analyzeDocumentInternal(bytes: Uint8Array, mimeType: string): Promise<DocumentAnalysis> {
+  if (!["application/pdf", "image/jpeg"].includes(mimeType)) return result("unsupported", "Automatic extraction supports PDF and JPEG. Review this document manually.");
+  if (bytes.byteLength > MAX_BYTES) return result("unsupported", "Automatic extraction supports files up to 10 MB. Review this document manually.");
+  const folder = await mkdtemp(join(tmpdir(), "paytriva-document-"));
+  try {
+    const file = join(folder, mimeType === "application/pdf" ? "document.pdf" : "document.jpg");
+    await writeFile(file, bytes, { mode: 0o600 });
+    if (dropPrivileges) { await chown(folder, 65534, 65534); await chown(file, 65534, 65534); }
+    let text = "";
+    let partial = false;
+    if (mimeType === "application/pdf") {
+      const info = await exec("pdfinfo", [file], options);
+      const pages = Number(/^Pages:\s+(\d+)/mi.exec(info.stdout)?.[1] ?? 0);
+      if (!pages) return result("failed", "Unable to determine the PDF page count. Review it manually.");
+      partial = pages > MAX_PAGES;
+      const extracted = await exec("pdftotext", ["-f", "1", "-l", String(MAX_PAGES), "-layout", file, "-"], options);
+      text = extracted.stdout;
+      if (text.replace(/\s/g, "").length < 40 || Object.keys(fieldsFromText(text)).length === 0) {
+        await exec("pdftoppm", ["-f", "1", "-l", String(MAX_PAGES), "-scale-to", "2000", "-png", file, join(folder, "page")], options);
+        const pagesToRead = (await readdir(folder)).filter((name) => /^page-\d+\.png$/.test(name)).sort();
+        for (const page of pagesToRead) text += `\n${(await exec("tesseract", [join(folder, page), "stdout", "-l", "eng"], options)).stdout}`;
+      }
+    } else text = (await exec("tesseract", [file, "stdout", "-l", "eng"], options)).stdout;
+    const fields = fieldsFromText(text);
+    if (!Object.keys(fields).length) return result("unreadable", "No unambiguous labelled fields were found. Review this document manually.");
+    return result(partial ? "partial" : "read", partial ? `Only the first ${MAX_PAGES} pages were checked; review all pages.` : "Locally extracted labelled fields; OCR and label recognition use English. Verify against the document.", fields);
+  } catch {
+    return result("failed", "Local extraction failed or timed out. Review the document manually.");
+  } finally { await rm(folder, { recursive: true, force: true }); }
+}
+
+// Bound the expensive native parsers per application instance. A busy system fails open to
+// manual review, never a false match or an automatic approval.
+export async function analyzeDocument(bytes: Uint8Array, mimeType: string): Promise<DocumentAnalysis> {
+  if (activeAnalyses >= 2) return result("failed", "Local extraction is busy. Review this document manually.");
+  activeAnalyses += 1;
+  try { return await analyzeDocumentInternal(bytes, mimeType); }
+  catch { return result("failed", "Local extraction is unavailable. Review this document manually."); }
+  finally { activeAnalyses -= 1; }
+}

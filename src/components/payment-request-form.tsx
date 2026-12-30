@@ -8,11 +8,13 @@ import { addDecimalValues, formatDecimal, multiplyToFixed } from "@/lib/payment-
 import { useConfirm } from "@/components/confirm-dialog";
 import { normalizeVendorName } from "@/lib/vendor-names";
 import { LoadingState, toast, useToastState } from "@/components/toast";
+import { DocumentComparison } from "@/components/document-comparison";
+import { isDocumentAnalysis, type DocumentAnalysis } from "@/lib/document-comparison";
 
 type VendorOption = { key: string; name: string; uses: number };
 
 const READABLE_FIELDS = [
-  ["vendorName", "vendor"], ["invoiceNumber", "invoice number"], ["invoiceDate", "invoice date"], ["dueDate", "due date"],
+  ["vendorName", "vendor"], ["billFrom", "bill from"], ["invoiceNumber", "invoice number"], ["invoiceDate", "invoice date"], ["dueDate", "due date"],
   ["serviceStartDate", "service start"], ["serviceEndDate", "service end"], ["currencyCode", "currency"],
   ["invoiceAmount", "invoice amount"], ["taxAmount", "tax"], ["description", "description"],
 ] as const;
@@ -30,7 +32,7 @@ type FormValues = {
   currencyCode: string; invoiceAmount: string; taxAmount: string; dueDate: string;
   costCenterId: string; projectId: string;
 };
-type DocumentInfo = { id: string; kind: "INVOICE" | "ATTACHMENT"; filename: string; mimeType: string; sizeBytes: number };
+type DocumentInfo = { id: string; kind: "INVOICE" | "ATTACHMENT"; filename: string; mimeType: string; sizeBytes: number; analysis?: unknown };
 type FieldErrors = Record<string, string>;
 
 const emptyValues: FormValues = {
@@ -45,6 +47,9 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   const [masters, setMasters] = useState<MasterData>({ entities: [], currencies: [], costCenters: [], projects: [], rates: [] });
   const [documents, setDocuments] = useState<DocumentInfo[]>([]);
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [draftId, setDraftId] = useState(requestId ?? "");
+  const [previewAnalyses, setPreviewAnalyses] = useState<Record<string, DocumentAnalysis>>({});
+  const invoiceReadVersion = useRef(0);
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [message, setMessage] = useToastState("error");
@@ -167,41 +172,39 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     return () => { active = false; };
   }, []);
 
-  async function fillFromInvoice(file: File) {
+  const fileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
+  async function fillFromInvoice(file: File, fillEmpty = true) {
+    const version = fillEmpty ? ++invoiceReadVersion.current : 0;
     setReading(true);
     setReaderMessage("");
     try {
-      const body = new FormData();
-      body.append("file", file);
+      const body = new FormData(); body.append("file", file);
       const response = await fetch("/api/invoice-reader", { method: "POST", body });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "The invoice could not be read.");
-      const fields = result.fields as Partial<Record<keyof FormValues, string | null>>;
-      // Only empty fields are filled, so nothing the requestor typed is overwritten.
-      const updates: Partial<FormValues> = {};
-      const filled: string[] = [];
-      for (const [key, label] of READABLE_FIELDS) {
-        const value = fields[key];
-        if (!value || values[key].trim()) continue;
-        if (key === "currencyCode" && !masters.currencies.some((currency) => currency.code === value)) continue;
-        updates[key] = value;
-        filled.push(label);
+      if (!response.ok) throw new Error(result.error ?? "The document could not be read.");
+      if (!isDocumentAnalysis(result.analysis)) throw new Error("The extraction result could not be read.");
+      if (fillEmpty && version !== invoiceReadVersion.current) return;
+      const analysis = result.analysis;
+      setPreviewAnalyses((current) => ({ ...current, [fileKey(file)]: analysis }));
+      if (fillEmpty) {
+        setValues((current) => {
+          const next = { ...current };
+          for (const [key] of READABLE_FIELDS) {
+            const detected = analysis.fields[key as keyof typeof analysis.fields]?.value;
+            if (detected && !next[key].trim() && (key !== "currencyCode" || masters.currencies.some((currency) => currency.code === detected))) next[key] = detected;
+          }
+          const billTo = analysis.fields.billTo?.value;
+          if (billTo && !next.billToEntityId) {
+            const matches = masters.entities.filter((entity) => entity.name.trim().toLocaleLowerCase() === billTo.trim().toLocaleLowerCase());
+            if (matches.length === 1) next.billToEntityId = matches[0].id;
+          }
+          return next;
+        });
       }
-      setValues((current) => {
-        const next = { ...current };
-        for (const [key, value] of Object.entries(updates) as [keyof FormValues, string][]) {
-          if (!next[key].trim()) next[key] = value;
-        }
-        return next;
-      });
-      setReaderMessage(filled.length
-        ? `Filled from the invoice: ${filled.join(", ")}. Please check each value before submitting.`
-        : "No empty fields could be filled from this invoice.");
+      setReaderMessage(`${file.name}: ${analysis.note}`);
     } catch (reason) {
-      setReaderMessage(reason instanceof Error ? reason.message : "The invoice could not be read.");
-    } finally {
-      setReading(false);
-    }
+      if (!fillEmpty || version === invoiceReadVersion.current) setReaderMessage(reason instanceof Error ? reason.message : "The document could not be read.");
+    } finally { setReading(false); }
   }
 
   const typedVendorKey = values.vendorName.trim() ? normalizeVendorName(values.vendorName) : "";
@@ -236,7 +239,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   }
 
   async function removeDocument(document: DocumentInfo) {
-    if (!requestId || busy) return;
+    if (!draftId || busy) return;
     const confirmed = await confirm({
       title: "Remove this document?",
       message: <p><strong>{document.filename}</strong> will be deleted from this request. This cannot be undone.</p>,
@@ -244,7 +247,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
       danger: true,
     });
     if (!confirmed) return;
-    const response = await fetch(`/api/payment-requests/${requestId}/documents?documentId=${encodeURIComponent(document.id)}`, { method: "DELETE" });
+    const response = await fetch(`/api/payment-requests/${draftId}/documents?documentId=${encodeURIComponent(document.id)}`, { method: "DELETE" });
     const data = await response.json();
     if (!response.ok) { setMessage(data.error ?? "Unable to remove the document."); return; }
     setDocuments((current) => current.filter((entry) => entry.id !== document.id));
@@ -257,7 +260,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     setMessage("");
     setErrors({});
     try {
-      let id = requestId ?? "";
+      let id = draftId;
       if (!id) {
         const createdResponse = await fetch("/api/payment-requests", {
           method: "POST",
@@ -268,6 +271,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
         if (!createdResponse.ok) throw Object.assign(new Error(created.error ?? "Unable to save draft."), { fields: created.fields });
         if (typeof created.id !== "string") throw new Error("Unable to create the payment draft.");
         id = created.id;
+        setDraftId(id);
       }
       const currentInvoice = documents.find((document) => document.kind === "INVOICE");
       let invoiceId = currentInvoice?.id;
@@ -286,17 +290,19 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
       setDocuments((current) => [...current.filter((document) => document.kind !== "ATTACHMENT"), ...attachments]);
       setAttachmentFiles([]);
 
-      const updateResponse = await fetch(`/api/payment-requests/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...values,
-          action,
-          invoiceDocumentId: invoiceId,
-          attachmentIds: attachments.map((document) => document.id),
-        }),
+      const sendUpdate = (documentReviewToken?: string) => fetch(`/api/payment-requests/${id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...values, action, invoiceDocumentId: invoiceId, attachmentIds: attachments.map((document) => document.id), documentReviewToken }),
       });
-      const updated = await updateResponse.json();
+      let updateResponse = await sendUpdate();
+      let updated = await updateResponse.json();
+      if (updated.code === "DOCUMENT_REVIEW_REQUIRED" && Array.isArray(updated.differences) && typeof updated.reviewToken === "string") {
+        const differences = updated.differences as { filename: string; label: string; detected: string; entered: string }[];
+        const confirmed = await confirm({ title: "Review document differences", message: <><p>The entered information differs from the detected values. Check the documents before continuing.</p><ul>{differences.slice(0, 12).map((difference, index) => <li key={index}>{difference.filename}: {difference.label} — document: {difference.detected}; entered: {difference.entered || "not entered"}</li>)}</ul>{differences.length > 12 && <p>And {differences.length - 12} more differences.</p>}<p>Proceeding records that you acknowledged these differences.</p></>, confirmLabel: "Acknowledge and submit", cancelLabel: "Review request" });
+        if (!confirmed) { setMessage("Review the document differences before submitting."); return; }
+        updateResponse = await sendUpdate(updated.reviewToken);
+        updated = await updateResponse.json();
+      }
       if (!updateResponse.ok) {
         if (updated.fields) setErrors(updated.fields);
         throw new Error(updated.error ?? "Unable to save payment request.");
@@ -406,17 +412,21 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
           <div className="payment-upload-grid">
             <label className="payment-upload">
               <UploadCloud size={22} /><strong>Invoice document *</strong><small>Upload a PDF, spreadsheet, or JPG image</small>
-              <input type="file" accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => setInvoiceFile(event.target.files?.[0] ?? null)} />
+              <input type="file" accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const file = event.target.files?.[0] ?? null; setInvoiceFile(file); invoiceReadVersion.current += 1; if (file && readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) void fillFromInvoice(file); }} />
             </label>
             <label className="payment-upload">
               <Plus size={22} /><strong>Additional attachments</strong><small>Optional supporting documents</small>
-              <input type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => setAttachmentFiles((current) => [...current, ...Array.from(event.target.files ?? [])])} />
+              <input type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg,application/pdf,image/jpeg" onChange={(event) => { const files = Array.from(event.target.files ?? []); setAttachmentFiles((current) => [...current, ...files]); void (async () => { for (const file of files) if (readerEnabled && /\.(pdf|jpe?g)$/i.test(file.name)) await fillFromInvoice(file, false); })(); }} />
             </label>
           </div>
+          {invoiceFile && <DocumentComparison filename={invoiceFile.name} analysis={previewAnalyses[fileKey(invoiceFile)] ?? null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} />}
+          {!invoiceFile && invoiceDocument && <DocumentComparison filename={invoiceDocument.filename} analysis={isDocumentAnalysis(invoiceDocument.analysis) ? invoiceDocument.analysis : null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} />}
+          {attachmentDocuments.map((document) => <DocumentComparison key={document.id} filename={document.filename} analysis={isDocumentAnalysis(document.analysis) ? document.analysis : null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} />)}
+          {attachmentFiles.map((file, index) => <DocumentComparison key={`${fileKey(file)}:${index}`} filename={file.name} analysis={previewAnalyses[fileKey(file)] ?? null} values={{ ...values, billTo: masters.entities.find((entity) => entity.id === values.billToEntityId)?.name, totalPayable: totalLocal }} />)}
           {errors.invoiceDocumentId && <small className="field-error">{errors.invoiceDocumentId}</small>}
           <div className="payment-file-list">
             {invoiceDocument && <div className="payment-file-item"><FileText size={17} /><span><strong>{invoiceFile ? `${invoiceDocument.filename} (uploaded)` : invoiceDocument.filename}</strong><small>Invoice · {(invoiceDocument.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label="Remove invoice" onClick={() => void removeDocument(invoiceDocument)}><Trash2 size={16} /></button></div>}
-            {invoiceFile && <div className="payment-file-item"><FileText size={17} /><span><strong>{invoiceFile.name}</strong><small>Selected invoice · {(invoiceFile.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label="Clear selected invoice" onClick={() => setInvoiceFile(null)}><Trash2 size={16} /></button></div>}
+            {invoiceFile && <div className="payment-file-item"><FileText size={17} /><span><strong>{invoiceFile.name}</strong><small>Selected invoice · {(invoiceFile.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label="Clear selected invoice" onClick={() => { invoiceReadVersion.current += 1; setInvoiceFile(null); }}><Trash2 size={16} /></button></div>}
             {attachmentDocuments.map((document) => <div className="payment-file-item" key={document.id}><FileText size={17} /><span><strong>{document.filename}</strong><small>Attachment · {(document.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label={`Remove ${document.filename}`} onClick={() => void removeDocument(document)}><Trash2 size={16} /></button></div>)}
             {attachmentFiles.map((file, index) => <div className="payment-file-item" key={`${file.name}-${index}`}><FileText size={17} /><span><strong>{file.name}</strong><small>Selected attachment · {(file.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setAttachmentFiles((current) => current.filter((_, currentIndex) => currentIndex !== index))}><Trash2 size={16} /></button></div>)}
           </div>

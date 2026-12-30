@@ -3601,3 +3601,12 @@ form[data-submitted="true"] .input-wrap input:invalid { background-color: transp
 .document-viewer-expanded { position: fixed; z-index: 1000; inset: 12px; display: flex; flex-direction: column; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 60%); }
 .document-viewer-expanded .document-preview-scroll { flex: 1; max-height: none; }
 .document-viewer-expanded iframe { height: 100%; min-height: 70vh; }
+
+.document-review-summary { margin-bottom: 16px; }
+.document-comparison { margin-top: 12px; padding: 12px; border: 1px solid #dbe5f1; border-radius: 8px; background: #f8fbff; }
+.document-comparison h3 { font-size: 14px; overflow-wrap: anywhere; }
+.document-comparison p { margin: 6px 0; color: #52647e; font-size: 12px; }
+.document-comparison-table { border-collapse: collapse; width: 100%; font-size: 12px; text-align: left; }
+.document-comparison-table th, .document-comparison-table td { padding: 8px; border-bottom: 1px solid #dce5f0; vertical-align: top; }
+.document-comparison-table small { display: block; margin-top: 4px; color: #60718b; overflow-wrap: anywhere; }
+.document-comparison-difference { background: #fff3db; color: #7c4100; }

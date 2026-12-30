@@ -72,6 +72,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Install local document extraction tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-eng
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npm run db:seed
@@ -89,3 +91,14 @@ jobs:
       - name: Server log
         if: failure()
         run: cat server.log
+
+  local-document-image:
+    name: Build local document extraction image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t paytriva-local-review:ci .
+      - name: Verify local extraction tools
+        run: docker run --rm --entrypoint sh paytriva-local-review:ci -c 'command -v pdfinfo && command -v pdftotext && command -v pdftoppm && command -v tesseract'

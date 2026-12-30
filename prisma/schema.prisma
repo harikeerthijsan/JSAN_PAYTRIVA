@@ -195,6 +195,7 @@ model User {
 }
 
 model PaymentRequest {
+  documentReview Json?
   recurringSchedule  RecurringPayment?
   id                 String                  @id @default(cuid())
   transactionId      String                  @unique
@@ -248,6 +249,7 @@ model PaymentRequest {
 }
 
 model PaymentDocument {
+  analysis   Json?
   id         String          @id @default(cuid())
   requestId  String?
   ownerId    String
