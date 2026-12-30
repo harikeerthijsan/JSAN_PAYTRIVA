@@ -46,6 +46,7 @@ export async function GET(request: Request) {
         project: { select: { id: true, name: true } },
         costCenter: { select: { name: true, code: true } },
         requestor: { select: { id: true, fullName: true, email: true } },
+        paymentConfirmation: { select: { proofDocumentId: true } },
       },
     }),
     db.paymentRequest.groupBy({
@@ -55,11 +56,12 @@ export async function GET(request: Request) {
     }),
   ]);
   return NextResponse.json({
-    items: requests.map(({ approvalAssignments, ...item }) => ({
+    items: requests.map(({ approvalAssignments, paymentConfirmation, ...item }) => ({
       ...item,
       canApprove: canApprove && item.status === PaymentStatus.PENDING_APPROVAL && item.requestorId !== authenticated.user.id && approvalAssignments.length > 0,
       canRejectAsAp: authenticated.user.permissions.includes("ap:access") && [PaymentStatus.PENDING_REVIEW, PaymentStatus.UNDER_REVIEW, PaymentStatus.PENDING_APPROVAL, PaymentStatus.RETURNED].some((status) => status === item.status),
       statusLabel: paymentStatusLabel(item.status),
+      remittancePending: authenticated.user.permissions.includes("ap:access") && item.status === PaymentStatus.PAID && Boolean(paymentConfirmation && !paymentConfirmation.proofDocumentId),
       invoiceDate: item.invoiceDate?.toISOString().slice(0, 10) ?? null,
       dueDate: item.dueDate?.toISOString().slice(0, 10) ?? null,
     })),

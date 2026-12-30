@@ -61,7 +61,6 @@ export function PaymentConfirmationForm({ id }: { id: string }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!proof) { setError("Upload payment proof before confirming payment."); return; }
     setBusy(true);
     setError("");
     const form = new FormData();
@@ -72,7 +71,7 @@ export function PaymentConfirmationForm({ id }: { id: string }) {
     form.set("paymentMethod", method);
     form.set("paymentAccount", account);
     form.set("remarks", remarks);
-    form.set("proof", proof);
+    if (proof) form.set("proof", proof);
     try {
       const response = await fetch(`/api/ap/payments/${id}/confirm`, { method: "POST", body: form });
       const result = await response.json();
@@ -105,7 +104,7 @@ export function PaymentConfirmationForm({ id }: { id: string }) {
           <label className="payment-field"><span>Payment reference / bank transaction ID *</span><input required maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></label>
           <label className="payment-field"><span>Payment method *</span><select value={method} onChange={(event) => setMethod(event.target.value)}><option>Bank transfer</option><option>Wire transfer</option><option>ACH</option><option>Cheque</option><option>Other</option></select></label>
           <label className="payment-field"><span>Bank account / payment account *</span><input required maxLength={180} value={account} onChange={(event) => setAccount(event.target.value)} /><small>Restricted detail. Access is limited to authorized accounts.</small></label>
-          <label className="payment-field payment-wide-field"><span>Payment proof (PDF, JPG, PNG) *</span><input required type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(event) => setProof(event.target.files?.[0] ?? null)} />{proof && <small>{proof.name} · {(proof.size / 1024 / 1024).toFixed(2)} MB</small>}</label>
+          <label className="payment-field payment-wide-field"><span>Payment proof / remittance (PDF, JPG, PNG)</span><input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(event) => setProof(event.target.files?.[0] ?? null)} /><small>{proof ? `${proof.name} · ${(proof.size / 1024 / 1024).toFixed(2)} MB` : "Optional now. The payment will show proof pending until AP uploads a document."}</small></label>
           <label className="payment-field payment-wide-field"><span>Additional remarks</span><textarea rows={3} maxLength={2000} value={remarks} onChange={(event) => setRemarks(event.target.value)} /></label>
         </div>
         <div className="payment-form-actions"><button className="button button-primary" type="submit" disabled={busy} aria-busy={busy}><UploadCloud size={15} /> {busy ? "Recording payment…" : "Confirm payment recorded"}</button></div>

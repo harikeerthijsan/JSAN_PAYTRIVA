@@ -91,8 +91,10 @@ export async function GET(_request: Request, context: RouteContext) {
   const canAdminRead = auth.user.permissions.includes("platform:admin") && item.status !== PaymentStatus.DRAFT;
   if (!canReadPayment(auth.user, item) && !assignedApprover && !canAdminRead) return jsonError("Payment request not found.", 404);
   const canReadPaymentAccount = auth.user.permissions.includes("payments:read_payment_account");
+  const canReadPaymentProof = auth.user.permissions.includes("ap:access") || auth.user.permissions.includes("payments:read_payment_proof");
   return NextResponse.json({
     ...item,
+    documents: item.documents.filter((document) => document.kind !== DocumentKind.PAYMENT_PROOF || canReadPaymentProof),
     paymentSchedule: item.paymentSchedule ? {
       ...item.paymentSchedule,
       plannedDate: item.paymentSchedule.plannedDate?.toISOString().slice(0, 10) ?? null,
@@ -116,7 +118,9 @@ export async function GET(_request: Request, context: RouteContext) {
       exchangeRate: item.paymentConfirmation.exchangeRate.toString(),
       paymentAccount: canReadPaymentAccount ? item.paymentConfirmation.paymentAccount : "Restricted",
       actualPaymentDate: item.paymentConfirmation.actualPaymentDate.toISOString().slice(0, 10),
-      proofDocument: auth.user.permissions.includes("ap:access") || auth.user.permissions.includes("payments:read_payment_proof")
+      proofPending: !item.paymentConfirmation.proofDocumentId,
+      proofDocumentId: canReadPaymentProof ? item.paymentConfirmation.proofDocumentId : null,
+      proofDocument: canReadPaymentProof
         ? item.paymentConfirmation.proofDocument
         : null,
       corrections: item.paymentConfirmation.corrections.map((correction) => ({

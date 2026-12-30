@@ -499,13 +499,13 @@ model PaymentConfirmation {
   paymentMethod    String
   paymentAccount   String
   remarks          String?
-  proofDocumentId String         @unique
+  proofDocumentId String?        @unique
   processedById   String
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   request         PaymentRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
   currency        PaymentCurrency @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
-  proofDocument   PaymentDocument @relation("PaymentProofDocument", fields: [proofDocumentId], references: [id], onDelete: Restrict)
+  proofDocument   PaymentDocument? @relation("PaymentProofDocument", fields: [proofDocumentId], references: [id], onDelete: Restrict)
   processedBy     User           @relation("PaymentProcessor", fields: [processedById], references: [id], onDelete: Restrict)
   corrections     PaymentCorrection[]
   travelTransaction TravelPaymentTransaction? @relation("TravelLinkedConfirmation")
