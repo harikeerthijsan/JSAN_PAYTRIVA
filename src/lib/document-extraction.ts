@@ -47,14 +47,14 @@ export function fieldsFromText(text: string): Partial<Record<DocumentField, Dete
   const specs: [DocumentField, RegExp, (value: string) => string | null][] = [
     ["vendorName", /^(?:vendor|supplier|seller|from|fournisseur|vendeur|lieferant|verkäufer|proveedor|vendedor)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
     ["billFrom", /^(?:bill from|facturé par|rechnung von|facturado por)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
-    ["billTo", /^(?:bill to|billed to|facturé à|destinataire de facturation|rechnung an|facturado a)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
+    ["billTo", /^(?:bill to|billed to|factur[ée] [àa]|destinataire de facturation|rechnung an|facturado a)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
     ["invoiceNumber", /^(?:invoice\s*(?:number|no\.?|#)|invoice\s*id|(?:numéro|n°|no\.?)\s*(?:de\s*)?facture|rechnungsnummer|rechnungs-nr\.?|(?:número|nº|n°)\s*(?:de\s*)?factura)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/._-]{1,99})$/iu, (v) => v],
     ["invoiceDate", /^(?:invoice date|date of invoice|issued date|date de facture|date de la facture|rechnungsdatum|fecha de factura|fecha de la factura)\s*[:#-]?\s*(.+)$/iu, date],
     ["dueDate", /^(?:due date|payment due|pay by|date d['’]échéance|date d['’]echeance|fälligkeitsdatum|fecha de vencimiento)\s*[:#-]?\s*(.+)$/iu, date],
     ["currencyCode", /^(?:currency|devise|währung|moneda)\s*[:#-]?\s*(USD|EUR|GBP|INR)$/iu, (v) => v.toUpperCase()],
     ["invoiceAmount", /^(?:subtotal|sub-total|net amount|amount before tax|sous-total|montant hors taxe|montant ht|nettobetrag|zwischensumme|importe neto|base imponible)\s*[:#-]?\s*(.+)$/iu, amount],
     ["taxAmount", /^(?:tax amount|total tax|vat amount|total vat|montant tva|total tva|mehrwertsteuerbetrag|umsatzsteuerbetrag|importe de iva|total iva)\s*[:#-]?\s*(.+)$/iu, amount],
-    ["totalPayable", /^(?:total payable|amount due|total due|grand total|montant à payer|total à payer|gesamtbetrag|zahlbetrag|importe a pagar|total a pagar)\s*[:#-]?\s*(.+)$/iu, amount],
+    ["totalPayable", /^(?:total payable|amount due|total due|grand total|montant [àa] payer|total [àa] payer|gesamtbetrag|zahlbetrag|importe a pagar|total a pagar)\s*[:#-]?\s*(.+)$/iu, amount],
   ];
   const result: Partial<Record<DocumentField, DetectedValue>> = {};
   for (const [field, pattern, normalize] of specs) {
