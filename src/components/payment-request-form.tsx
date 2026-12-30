@@ -422,7 +422,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
         <section className="panel payment-form-section">
           <div className="payment-section-title"><span>04</span><div><h2>Invoice &amp; attachments</h2><p>PDF, XLS, XLSX, and JPG/JPEG · up to 20 MB per file and 50 MB total.</p></div></div>
           <label>Document language <select value={documentLanguage} disabled={Boolean(invoiceFile) || attachmentFiles.length > 0 || busy} onChange={(event) => { if (isDocumentLanguage(event.target.value)) setDocumentLanguage(event.target.value); }}>{DOCUMENT_LANGUAGES.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}</select></label>
-          <p>Automatic reading supports English, French, German and Spanish. Select a language before choosing files for focused OCR; clear selected files to change it. Other languages require manual review.</p>
+          <p>Automatic reading supports English, French, German and Spanish. Select Italian, Portuguese or Dutch before choosing files in those languages; clear selected files to change it. Other languages require manual review.</p>
           {readerEnabled && invoiceFile && /\.(pdf|jpe?g)$/i.test(invoiceFile.name) && (
             <div className="invoice-reader-bar">
               <span><Sparkles size={15} /> Fill the empty fields above from <strong>{invoiceFile.name}</strong>?</span>

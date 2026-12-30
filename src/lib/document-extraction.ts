@@ -45,16 +45,16 @@ function date(input: string): string | null {
 export function fieldsFromText(text: string): Partial<Record<DocumentField, DetectedValue>> {
   const lines = text.split(/\r?\n/).map((line) => line.trim().replace(/\s+/g, " ")).filter(Boolean);
   const specs: [DocumentField, RegExp, (value: string) => string | null][] = [
-    ["vendorName", /^(?:vendor|supplier|seller|from|fournisseur|vendeur|lieferant|verkäufer|proveedor|vendedor)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
-    ["billFrom", /^(?:bill from|facturé par|rechnung von|facturado por)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
-    ["billTo", /^(?:bill to|billed to|factur[ée] [àa]|destinataire de facturation|rechnung an|facturado a)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
-    ["invoiceNumber", /^(?:invoice\s*(?:number|no\.?|#)|invoice\s*id|(?:numéro|n°|no\.?)\s*(?:de\s*)?facture|rechnungsnummer|rechnungs-nr\.?|(?:número|nº|n°)\s*(?:de\s*)?factura)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/._-]{1,99})$/iu, (v) => v],
-    ["invoiceDate", /^(?:invoice date|date of invoice|issued date|date de facture|date de la facture|rechnungsdatum|fecha de factura|fecha de la factura)\s*[:#-]?\s*(.+)$/iu, date],
-    ["dueDate", /^(?:due date|payment due|pay by|date d['’]échéance|date d['’]echeance|fälligkeitsdatum|fecha de vencimiento)\s*[:#-]?\s*(.+)$/iu, date],
-    ["currencyCode", /^(?:currency|devise|währung|moneda)\s*[:#-]?\s*(USD|EUR|GBP|INR)$/iu, (v) => v.toUpperCase()],
-    ["invoiceAmount", /^(?:subtotal|sub-total|net amount|amount before tax|sous-total|montant hors taxe|montant ht|nettobetrag|zwischensumme|importe neto|base imponible)\s*[:#-]?\s*(.+)$/iu, amount],
-    ["taxAmount", /^(?:tax amount|total tax|vat amount|total vat|montant tva|total tva|mehrwertsteuerbetrag|umsatzsteuerbetrag|importe de iva|total iva)\s*[:#-]?\s*(.+)$/iu, amount],
-    ["totalPayable", /^(?:total payable|amount due|total due|grand total|montant [àa] payer|total [àa] payer|gesamtbetrag|zahlbetrag|importe a pagar|total a pagar)\s*[:#-]?\s*(.+)$/iu, amount],
+    ["vendorName", /^(?:vendor|supplier|seller|from|fournisseur|vendeur|lieferant|verkäufer|proveedor|vendedor|fornitore|fornecedor|leverancier)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
+    ["billFrom", /^(?:bill from|facturé par|rechnung von|facturado por|fatturato da|faturado por|gefactureerd door)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
+    ["billTo", /^(?:bill to|billed to|factur[ée] [àa]|destinataire de facturation|rechnung an|facturado a|fatturato a|faturado a|gefactureerd aan)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
+    ["invoiceNumber", /^(?:invoice\s*(?:number|no\.?|#)|invoice\s*id|(?:numéro|n°|no\.?)\s*(?:de\s*)?facture|rechnungsnummer|rechnungs-nr\.?|(?:número|nº|n°)\s*(?:de\s*)?factura|numero fattura|(?:número|numero) da fatura|factuurnummer)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/._-]{1,99})$/iu, (v) => v],
+    ["invoiceDate", /^(?:invoice date|date of invoice|issued date|date de facture|date de la facture|rechnungsdatum|fecha de factura|fecha de la factura|data fattura|data da fatura|factuurdatum)\s*[:#-]?\s*(.+)$/iu, date],
+    ["dueDate", /^(?:due date|payment due|pay by|date d['’]échéance|date d['’]echeance|fälligkeitsdatum|fecha de vencimiento|data di scadenza|data de vencimento|vervaldatum)\s*[:#-]?\s*(.+)$/iu, date],
+    ["currencyCode", /^(?:currency|devise|währung|moneda|valuta|moeda)\s*[:#-]?\s*(USD|EUR|GBP|INR)$/iu, (v) => v.toUpperCase()],
+    ["invoiceAmount", /^(?:subtotal|sub-total|net amount|amount before tax|sous-total|montant hors taxe|montant ht|nettobetrag|zwischensumme|importe neto|base imponible|imponibile|valor líquido|valor liquido|nettobedrag)\s*[:#-]?\s*(.+)$/iu, amount],
+    ["taxAmount", /^(?:tax amount|total tax|vat amount|total vat|montant tva|total tva|mehrwertsteuerbetrag|umsatzsteuerbetrag|importe de iva|total iva|importo iva|valor do iva|btw-bedrag)\s*[:#-]?\s*(.+)$/iu, amount],
+    ["totalPayable", /^(?:total payable|amount due|total due|grand total|montant [àa] payer|total [àa] payer|gesamtbetrag|zahlbetrag|importe a pagar|total a pagar|totale da pagare|valor a pagar|totaal te betalen)\s*[:#-]?\s*(.+)$/iu, amount],
   ];
   const result: Partial<Record<DocumentField, DetectedValue>> = {};
   for (const [field, pattern, normalize] of specs) {

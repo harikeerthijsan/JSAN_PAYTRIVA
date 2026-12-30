@@ -26,6 +26,9 @@ test("recognizes common French, German and Spanish invoice labels without guessi
     ["Fournisseur: Exemple SARL\nNuméro de facture: FR-123\nDate de facture: 28/12/2026\nMontant HT: 1 250,00 €\nMontant TVA: 250,00 €\nTotal à payer: 1 500,00 €", "Exemple SARL", "1500.00"],
     ["Lieferant: Beispiel GmbH\nRechnungsnummer: DE-123\nRechnungsdatum: 28.12.2026\nNettobetrag: 1.250,00 EUR\nMehrwertsteuerbetrag: 250,00 EUR\nGesamtbetrag: 1.500,00 EUR", "Beispiel GmbH", "1500.00"],
     ["Proveedor: Ejemplo SL\nNúmero de factura: ES-123\nFecha de factura: 28/12/2026\nBase imponible: 1250,00 EUR\nImporte de IVA: 250,00 EUR\nTotal a pagar: 1500,00 EUR", "Ejemplo SL", "1500.00"],
+    ["Fornitore: Esempio SRL\nNumero fattura: IT-123\nData fattura: 28/12/2026\nImponibile: 1250,00 EUR\nImporto IVA: 250,00 EUR\nTotale da pagare: 1500,00 EUR", "Esempio SRL", "1500.00"],
+    ["Fornecedor: Exemplo LDA\nNúmero da fatura: PT-123\nData da fatura: 28/12/2026\nValor líquido: 1250,00 EUR\nValor do IVA: 250,00 EUR\nValor a pagar: 1500,00 EUR", "Exemplo LDA", "1500.00"],
+    ["Leverancier: Voorbeeld BV\nFactuurnummer: NL-123\nFactuurdatum: 28/12/2026\nNettobedrag: 1250,00 EUR\nBTW-bedrag: 250,00 EUR\nTotaal te betalen: 1500,00 EUR", "Voorbeeld BV", "1500.00"],
   ]) {
     const fields = fieldsFromText(text);
     assert.equal(fields.vendorName?.value, vendor);

@@ -4,6 +4,9 @@ export const DOCUMENT_LANGUAGES = [
   { code: "fra", label: "French" },
   { code: "deu", label: "German" },
   { code: "spa", label: "Spanish" },
+  { code: "ita", label: "Italian" },
+  { code: "por", label: "Portuguese" },
+  { code: "nld", label: "Dutch" },
 ] as const;
 export type DocumentLanguage = (typeof DOCUMENT_LANGUAGES)[number]["code"];
 export function isDocumentLanguage(value: unknown): value is DocumentLanguage {

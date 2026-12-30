@@ -40,7 +40,7 @@ test("unsupported and invalid documents require manual review", async () => {
   assert.deepEqual(invalid.fields, {});
 });
 
-for (const [language, expected] of [["fra", "FR-123"], ["deu", "DE-123"], ["spa", "ES-123"]] as const) {
+for (const [language, expected] of [["fra", "FR-123"], ["deu", "DE-123"], ["spa", "ES-123"], ["ita", "IT-123"], ["por", "PT-123"], ["nld", "NL-123"]] as const) {
   const available = execFileSync("tesseract", ["--list-langs"], { encoding: "utf8" }).split(/\s+/).includes(language);
   test(`local OCR reads a synthetic ${language} image`, { skip: !available && !process.env.CI }, async () => {
     assert.ok(available, `Missing required OCR language: ${language}`);
@@ -52,9 +52,11 @@ for (const [language, expected] of [["fra", "FR-123"], ["deu", "DE-123"], ["spa"
       assert.equal(analysis.fields.invoiceNumber?.value, expected);
       assert.equal(analysis.fields.invoiceAmount?.value, "1250.00");
       assert.equal(analysis.fields.totalPayable?.value, "1500.00");
-      const automatic = await analyzeDocument(readFileSync(file), "image/jpeg", "auto");
-      assert.equal(automatic.fields.invoiceNumber?.value, expected);
-      assert.equal(automatic.fields.totalPayable?.value, "1500.00");
+      if (["fra", "deu", "spa"].includes(language)) {
+        const automatic = await analyzeDocument(readFileSync(file), "image/jpeg", "auto");
+        assert.equal(automatic.fields.invoiceNumber?.value, expected);
+        assert.equal(automatic.fields.totalPayable?.value, "1500.00");
+      }
     } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 }
