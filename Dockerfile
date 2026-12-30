@@ -9,6 +9,6 @@ RUN DATABASE_URL=postgresql://placeholder:placeholder@127.0.0.1:5432/placeholder
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl poppler-utils tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app ./
 CMD ["npm", "start"]

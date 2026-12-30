@@ -10,6 +10,7 @@ import { normalizeVendorName } from "@/lib/vendor-names";
 import { LoadingState, toast, useToastState } from "@/components/toast";
 import { DocumentComparison } from "@/components/document-comparison";
 import { isDocumentAnalysis, type DocumentAnalysis, type DocumentField } from "@/lib/document-comparison";
+import { DOCUMENT_LANGUAGES, isDocumentLanguage, type DocumentLanguage } from "@/lib/document-languages";
 
 type VendorOption = { key: string; name: string; uses: number };
 
@@ -47,6 +48,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
   const [masters, setMasters] = useState<MasterData>({ entities: [], currencies: [], costCenters: [], projects: [], rates: [] });
   const [documents, setDocuments] = useState<DocumentInfo[]>([]);
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [documentLanguage, setDocumentLanguage] = useState<DocumentLanguage>("eng");
   const [draftId, setDraftId] = useState(requestId ?? "");
   const [previewAnalyses, setPreviewAnalyses] = useState<Record<string, DocumentAnalysis>>({});
   const invoiceReadVersion = useRef(0);
@@ -161,6 +163,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     const formData = new FormData();
     formData.set("file", file);
     formData.set("kind", kind);
+    formData.set("language", documentLanguage);
     const response = await fetch(`/api/payment-requests/${id}/documents${replaceExisting ? "?replace=1" : ""}`, { method: "POST", body: formData });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? `Unable to upload ${file.name}.`);
@@ -193,7 +196,7 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
     setReading(true);
     setReaderMessage("");
     try {
-      const body = new FormData(); body.append("file", file);
+      const body = new FormData(); body.append("file", file); body.append("language", documentLanguage);
       const response = await fetch("/api/invoice-reader", { method: "POST", body });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "The document could not be read.");
@@ -417,6 +420,8 @@ export function PaymentRequestForm({ requestId }: { requestId?: string }) {
         </section>
         <section className="panel payment-form-section">
           <div className="payment-section-title"><span>04</span><div><h2>Invoice &amp; attachments</h2><p>PDF, XLS, XLSX, and JPG/JPEG · up to 20 MB per file and 50 MB total.</p></div></div>
+          <label>Document language <select value={documentLanguage} disabled={Boolean(invoiceFile) || attachmentFiles.length > 0 || busy} onChange={(event) => { if (isDocumentLanguage(event.target.value)) setDocumentLanguage(event.target.value); }}>{DOCUMENT_LANGUAGES.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}</select></label>
+          <p>Select the language before choosing files. It applies to the files selected together; clear them to change it.</p>
           {readerEnabled && invoiceFile && /\.(pdf|jpe?g)$/i.test(invoiceFile.name) && (
             <div className="invoice-reader-bar">
               <span><Sparkles size={15} /> Fill the empty fields above from <strong>{invoiceFile.name}</strong>?</span>

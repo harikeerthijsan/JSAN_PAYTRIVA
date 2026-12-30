@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { analyzeDocument } from "../src/lib/document-extraction";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /** Builds a small PDF containing only synthetic test data. */
 function syntheticPdf(): Buffer {
@@ -34,3 +39,19 @@ test("unsupported and invalid documents require manual review", async () => {
   assert.equal(invalid.status, "failed");
   assert.deepEqual(invalid.fields, {});
 });
+
+for (const [language, expected] of [["fra", "FR-123"], ["deu", "DE-123"], ["spa", "ES-123"]] as const) {
+  const available = execFileSync("tesseract", ["--list-langs"], { encoding: "utf8" }).split(/\s+/).includes(language);
+  test(`local OCR reads a synthetic ${language} image`, { skip: !available && !process.env.CI }, async () => {
+    assert.ok(available, `Missing required OCR language: ${language}`);
+    const folder = mkdtempSync(join(tmpdir(), "paytriva-ocr-fixture-"));
+    try {
+      const file = join(folder, "synthetic.jpg");
+      execFileSync("python3", ["tests/fixtures/ocr/create_synthetic.py", language, file]);
+      const analysis = await analyzeDocument(readFileSync(file), "image/jpeg", language);
+      assert.equal(analysis.fields.invoiceNumber?.value, expected);
+      assert.equal(analysis.fields.invoiceAmount?.value, "1250.00");
+      assert.equal(analysis.fields.totalPayable?.value, "1500.00");
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+}

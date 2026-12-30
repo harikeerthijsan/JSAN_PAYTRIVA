@@ -21,6 +21,23 @@ test("ambiguous dates, amounts and conflicting values are not guessed", () => {
   assert.equal(fields.invoiceNumber, undefined);
 });
 
+test("recognizes common French, German and Spanish invoice labels without guessing dates", () => {
+  for (const [text, vendor, total] of [
+    ["Fournisseur: Exemple SARL\nNuméro de facture: FR-123\nDate de facture: 28/12/2026\nMontant HT: 1 250,00 €\nMontant TVA: 250,00 €\nTotal à payer: 1 500,00 €", "Exemple SARL", "1500.00"],
+    ["Lieferant: Beispiel GmbH\nRechnungsnummer: DE-123\nRechnungsdatum: 28.12.2026\nNettobetrag: 1.250,00 EUR\nMehrwertsteuerbetrag: 250,00 EUR\nGesamtbetrag: 1.500,00 EUR", "Beispiel GmbH", "1500.00"],
+    ["Proveedor: Ejemplo SL\nNúmero de factura: ES-123\nFecha de factura: 28/12/2026\nBase imponible: 1250,00 EUR\nImporte de IVA: 250,00 EUR\nTotal a pagar: 1500,00 EUR", "Ejemplo SL", "1500.00"],
+  ]) {
+    const fields = fieldsFromText(text);
+    assert.equal(fields.vendorName?.value, vendor);
+    assert.equal(fields.invoiceDate?.value, "2026-12-28");
+    assert.equal(fields.invoiceAmount?.value, "1250.00");
+    assert.equal(fields.taxAmount?.value, "250.00");
+    assert.equal(fields.totalPayable?.value, total);
+    assert.ok(fields.invoiceNumber?.value);
+  }
+  assert.equal(fieldsFromText("Fecha de factura: 05/03/2026").invoiceDate, undefined);
+});
+
 test("compares amounts exactly and flags changed and missing entered values", () => {
   const analysis: DocumentAnalysis = { version: 1, engine: "local", analyzedAt: "2026-12-30", status: "read", note: "", fields: {
     vendorName: { value: "Example  Corp", evidence: "Vendor: Example Corp" },

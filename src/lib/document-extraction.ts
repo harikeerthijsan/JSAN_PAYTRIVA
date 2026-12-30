@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { type DocumentAnalysis, type DocumentField, type DetectedValue } from "./document-comparison";
+import { type DocumentLanguage } from "./document-languages";
 
 const exec = promisify(execFile);
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -15,7 +16,7 @@ const options = { timeout: TIMEOUT, maxBuffer: 1024 * 1024, encoding: "utf8" as 
 let activeAnalyses = 0;
 
 function amount(input: string): string | null {
-  let value = input.trim().replace(/^(?:USD|EUR|GBP|INR|\$|€|£|₹)\s*/i, "").replace(/\s*(?:USD|EUR|GBP|INR)$/i, "").trim();
+  let value = input.trim().replace(/^(?:USD|EUR|GBP|INR|\$|€|£|₹)\s*/i, "").replace(/\s*(?:USD|EUR|GBP|INR|\$|€|£|₹)$/i, "").trim();
   if (!/^[\d., ]+$/.test(value)) return null;
   value = value.replace(/ /g, "");
   if (/^\d{1,3}([,.]\d{3})+$/.test(value)) return null; // A single separator may be a decimal or a thousands mark.
@@ -44,16 +45,16 @@ function date(input: string): string | null {
 export function fieldsFromText(text: string): Partial<Record<DocumentField, DetectedValue>> {
   const lines = text.split(/\r?\n/).map((line) => line.trim().replace(/\s+/g, " ")).filter(Boolean);
   const specs: [DocumentField, RegExp, (value: string) => string | null][] = [
-    ["vendorName", /^(?:vendor|supplier|seller|from)\s*[:#-]\s*(.+)$/i, (v) => v.trim().slice(0, 160) || null],
-    ["billFrom", /^(?:bill from)\s*[:#-]\s*(.+)$/i, (v) => v.trim().slice(0, 160) || null],
-    ["billTo", /^(?:bill to|billed to)\s*[:#-]\s*(.+)$/i, (v) => v.trim().slice(0, 160) || null],
-    ["invoiceNumber", /^(?:invoice\s*(?:number|no\.?|#)|invoice\s*id)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/._-]{1,99})$/i, (v) => v],
-    ["invoiceDate", /^(?:invoice date|date of invoice|issued date)\s*[:#-]?\s*(.+)$/i, date],
-    ["dueDate", /^(?:due date|payment due|pay by)\s*[:#-]?\s*(.+)$/i, date],
-    ["currencyCode", /^(?:currency)\s*[:#-]?\s*(USD|EUR|GBP|INR)$/i, (v) => v.toUpperCase()],
-    ["invoiceAmount", /^(?:subtotal|sub-total|net amount|amount before tax)\s*[:#-]?\s*(.+)$/i, amount],
-    ["taxAmount", /^(?:tax amount|total tax|vat amount|total vat)\s*[:#-]?\s*(.+)$/i, amount],
-    ["totalPayable", /^(?:total payable|amount due|total due|grand total)\s*[:#-]?\s*(.+)$/i, amount],
+    ["vendorName", /^(?:vendor|supplier|seller|from|fournisseur|vendeur|lieferant|verkäufer|proveedor|vendedor)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
+    ["billFrom", /^(?:bill from|facturé par|rechnung von|facturado por)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
+    ["billTo", /^(?:bill to|billed to|facturé à|destinataire de facturation|rechnung an|facturado a)\s*[:#-]\s*(.+)$/iu, (v) => v.trim().slice(0, 160) || null],
+    ["invoiceNumber", /^(?:invoice\s*(?:number|no\.?|#)|invoice\s*id|(?:numéro|n°|no\.?)\s*(?:de\s*)?facture|rechnungsnummer|rechnungs-nr\.?|(?:número|nº|n°)\s*(?:de\s*)?factura)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/._-]{1,99})$/iu, (v) => v],
+    ["invoiceDate", /^(?:invoice date|date of invoice|issued date|date de facture|date de la facture|rechnungsdatum|fecha de factura|fecha de la factura)\s*[:#-]?\s*(.+)$/iu, date],
+    ["dueDate", /^(?:due date|payment due|pay by|date d['’]échéance|date d['’]echeance|fälligkeitsdatum|fecha de vencimiento)\s*[:#-]?\s*(.+)$/iu, date],
+    ["currencyCode", /^(?:currency|devise|währung|moneda)\s*[:#-]?\s*(USD|EUR|GBP|INR)$/iu, (v) => v.toUpperCase()],
+    ["invoiceAmount", /^(?:subtotal|sub-total|net amount|amount before tax|sous-total|montant hors taxe|montant ht|nettobetrag|zwischensumme|importe neto|base imponible)\s*[:#-]?\s*(.+)$/iu, amount],
+    ["taxAmount", /^(?:tax amount|total tax|vat amount|total vat|montant tva|total tva|mehrwertsteuerbetrag|umsatzsteuerbetrag|importe de iva|total iva)\s*[:#-]?\s*(.+)$/iu, amount],
+    ["totalPayable", /^(?:total payable|amount due|total due|grand total|montant à payer|total à payer|gesamtbetrag|zahlbetrag|importe a pagar|total a pagar)\s*[:#-]?\s*(.+)$/iu, amount],
   ];
   const result: Partial<Record<DocumentField, DetectedValue>> = {};
   for (const [field, pattern, normalize] of specs) {
@@ -67,7 +68,7 @@ function result(status: DocumentAnalysis["status"], note: string, fields: Docume
   return { version: 1, status, engine: "local", analyzedAt: new Date().toISOString(), note, fields };
 }
 
-async function analyzeDocumentInternal(bytes: Uint8Array, mimeType: string): Promise<DocumentAnalysis> {
+async function analyzeDocumentInternal(bytes: Uint8Array, mimeType: string, language: DocumentLanguage): Promise<DocumentAnalysis> {
   if (!["application/pdf", "image/jpeg"].includes(mimeType)) return result("unsupported", "Automatic extraction supports PDF and JPEG. Review this document manually.");
   if (bytes.byteLength > MAX_BYTES) return result("unsupported", "Automatic extraction supports files up to 10 MB. Review this document manually.");
   const folder = await mkdtemp(join(tmpdir(), "paytriva-document-"));
@@ -77,6 +78,13 @@ async function analyzeDocumentInternal(bytes: Uint8Array, mimeType: string): Pro
     if (dropPrivileges) { await chown(folder, 65534, 65534); await chown(file, 65534, 65534); }
     let text = "";
     let partial = false;
+    const ocr = async (path: string) => {
+      const available = await exec("tesseract", ["--list-langs"], options);
+      if (!available.stdout.split(/\s+/).includes(language) || !available.stdout.split(/\s+/).includes("eng")) throw new Error("OCR language data is unavailable");
+      const output = await exec("tesseract", [path, "stdout", "-l", language === "eng" ? "eng" : `${language}+eng`], options);
+      if (/failed loading language|error opening data file/i.test(output.stderr)) throw new Error("OCR language data could not be loaded");
+      return output.stdout;
+    };
     if (mimeType === "application/pdf") {
       const info = await exec("pdfinfo", [file], options);
       const pages = Number(/^Pages:\s+(\d+)/mi.exec(info.stdout)?.[1] ?? 0);
@@ -87,12 +95,12 @@ async function analyzeDocumentInternal(bytes: Uint8Array, mimeType: string): Pro
       if (text.replace(/\s/g, "").length < 40 || Object.keys(fieldsFromText(text)).length === 0) {
         await exec("pdftoppm", ["-f", "1", "-l", String(MAX_PAGES), "-scale-to", "2000", "-png", file, join(folder, "page")], options);
         const pagesToRead = (await readdir(folder)).filter((name) => /^page-\d+\.png$/.test(name)).sort();
-        for (const page of pagesToRead) text += `\n${(await exec("tesseract", [join(folder, page), "stdout", "-l", "eng"], options)).stdout}`;
+        for (const page of pagesToRead) text += `\n${await ocr(join(folder, page))}`;
       }
-    } else text = (await exec("tesseract", [file, "stdout", "-l", "eng"], options)).stdout;
+    } else text = await ocr(file);
     const fields = fieldsFromText(text);
     if (!Object.keys(fields).length) return result("unreadable", "No unambiguous labelled fields were found. Review this document manually.");
-    return result(partial ? "partial" : "read", partial ? `Only the first ${MAX_PAGES} pages were checked; review all pages.` : "Locally extracted labelled fields; OCR and label recognition use English. Verify against the document.", fields);
+    return result(partial ? "partial" : "read", partial ? `Only the first ${MAX_PAGES} pages were checked; review all pages.` : `Locally extracted labelled fields (${language}); verify against the document.`, fields);
   } catch {
     return result("failed", "Local extraction failed or timed out. Review the document manually.");
   } finally { await rm(folder, { recursive: true, force: true }); }
@@ -100,10 +108,10 @@ async function analyzeDocumentInternal(bytes: Uint8Array, mimeType: string): Pro
 
 // Bound the expensive native parsers per application instance. A busy system fails open to
 // manual review, never a false match or an automatic approval.
-export async function analyzeDocument(bytes: Uint8Array, mimeType: string): Promise<DocumentAnalysis> {
+export async function analyzeDocument(bytes: Uint8Array, mimeType: string, language: DocumentLanguage = "eng"): Promise<DocumentAnalysis> {
   if (activeAnalyses >= 2) return result("failed", "Local extraction is busy. Review this document manually.");
   activeAnalyses += 1;
-  try { return await analyzeDocumentInternal(bytes, mimeType); }
+  try { return await analyzeDocumentInternal(bytes, mimeType, language); }
   catch { return result("failed", "Local extraction is unavailable. Review this document manually."); }
   finally { activeAnalyses -= 1; }
 }

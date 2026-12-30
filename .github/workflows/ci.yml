@@ -60,20 +60,21 @@ jobs:
       APP_URL: http://127.0.0.1:3000
       TEST_BASE_URL: http://127.0.0.1:3000
       INITIAL_ADMIN_EMAIL: admin@paytriva-ci.example
-      INITIAL_ADMIN_PASSWORD: Ci-Only-Admin-Passw0rd!
       INITIAL_ADMIN_NAME: CI Administrator
       PAYTRIVA_UPLOAD_DIR: ${{ github.workspace }}/.ci-uploads
       # The tests drive the notification jobs themselves.
       BACKGROUND_JOBS: disabled
     steps:
       - uses: actions/checkout@v4
+      - name: Create an ephemeral CI administrator password
+        run: echo "INITIAL_ADMIN_PASSWORD=$(openssl rand -hex 24)Aa1!" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - name: Install local document extraction tools
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-eng
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa python3-pil fonts-dejavu-core
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npm run db:seed
@@ -101,4 +102,4 @@ jobs:
       - name: Build production image
         run: docker build -t paytriva-local-review:ci .
       - name: Verify local extraction tools
-        run: docker run --rm --entrypoint sh paytriva-local-review:ci -c 'command -v pdfinfo && command -v pdftotext && command -v pdftoppm && command -v tesseract'
+        run: docker run --rm --entrypoint sh paytriva-local-review:ci -c 'command -v pdfinfo && command -v pdftotext && command -v pdftoppm && tesseract --list-langs | grep -x eng && tesseract --list-langs | grep -x fra && tesseract --list-langs | grep -x deu && tesseract --list-langs | grep -x spa'
